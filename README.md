@@ -143,7 +143,7 @@ refreshes, which is enough to turn these estimates into real requirements.
 
 ## Getting started
 
-1. Download the [latest release](https://github.com/KALAVER084/Retro-Perceptual/releases) and unzip the whole folder (the program and the core `.dll` files stay together).
+1. Download the [1.0.0-beta.1 release](https://github.com/KALAVER084/Retro-Perceptual/releases/tag/v1.0.0-beta.1) and unzip the whole folder (the program and the core `.dll` files stay together).
 2. Open `Retro Perceptual.exe` and drag a game onto the window, or use **File > Open game**.
 3. Press **F3** for picture settings and pick a TV under **TV (make and model)**.
 
@@ -194,7 +194,7 @@ Comparisons against photos of real TVs (a Sony KV-27S22 over RGB, a WEGA KV-27FS
   reliable only fullscreen with a fixed refresh rate.
 - A monitor cannot drive a phosphor stripe as bright as a tube did. To keep brightness and detail, the grille fades
   in bright areas and disappears on pure white, where a real tube still showed it. Showing it there needs HDR: there
-  is an **experimental HDR output, off by default and untested on a real HDR monitor** (see below).
+  is an **experimental HDR output, off by default and untested on a real HDR monitor** (see Features above, and the HDR section of the [technical document](docs/technical.md)).
 - The beam spot is modeled at the center of the screen only; geometry, convergence and edge focus are left out on
   purpose.
 
