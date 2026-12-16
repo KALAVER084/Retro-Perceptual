@@ -2,7 +2,7 @@
 // Se incluye desde main.cpp (compilación única: todo comparte el mismo ámbito, en este orden).
 
 // ============================================================ sistemas y ajustes
-enum Sys { SYS_SNES = 0, SYS_PC = 1, SYS_PS1 = 2, SYS_N64 = 3, SYS_PS2 = 4, SYS_MD = 5, SYS_NES = 6, SYS_SAT = 7, SYS_GC = 8, SYS_ARC = 9, SYS_DC = 10, SYS_A26 = 11, SYS_PCE = 12, SYS_32X = 13, SYS_C64 = 14, SYS_NAO = 15, SYS_COUNT };
+enum Sys { SYS_SNES = 0, SYS_PC = 1, SYS_PS1 = 2, SYS_N64 = 3, SYS_PS2 = 4, SYS_MD = 5, SYS_NES = 6, SYS_SAT = 7, SYS_GC = 8, SYS_ARC = 9, SYS_DC = 10, SYS_A26 = 11, SYS_PCE = 12, SYS_32X = 13, SYS_C64 = 14, SYS_NAO = 15, SYS_VID = 16, SYS_COUNT };
 // Arcade (monitor RGB, sin tele): FinalBurn Neo a 15 kHz y Naomi/Atomiswave a 31 kHz
 static bool isArcadeSys(int s) { return s == SYS_ARC || s == SYS_NAO; }
 static bool isTV(int s) { return s != SYS_PC; }
@@ -28,6 +28,8 @@ static const CoreDef CORES[SYS_COUNT] = {
     { L"vice_x64sc_libretro.dll", L"Commodore 64", L" d64 t64 prg crt tap g64 d81 " },
     // Naomi y Atomiswave: el .zip se reconoce por su nombre (lista de Flycast)
     { L"flycast_libretro.dll", L"Naomi / Atomiswave", L" " },
+    // Ventana de Windows por la tele (compilación 120): no es un núcleo, la captura va dentro del programa (07b_capture)
+    { L"", L"Ventana de Windows", L" " },
 };
 // Consolas de 2D con píxel de 1.5 veces la subportadora (o 1.875 en el modo de 320 de la Mega Drive)
 static bool isRetro2D(int s) { return s == SYS_SNES || s == SYS_NES || s == SYS_MD || s == SYS_SAT || s == SYS_A26 || s == SYS_PCE || s == SYS_32X || s == SYS_C64; }   // píxel propio (no llenan 4:3 por definición)
@@ -60,6 +62,7 @@ struct Cfg {
     int ahead = 0;          // adelanto de cuadros (run-ahead): 0, 1 o 2
     int snes1 = 0;          // Super Nintendo: 0 placa de 2 chips (S-PPU2 con bordes lentos), 1 placa de 1 chip (1CHIP)
     int halo = 1;           // halación del vidrio frontal (luz que vuelve a la pantalla por reflexión interna)
+    int tail = 1;           // cola larga del fósforo verde y azul (lo que se movió deja una estela tenue sobre lo oscuro)
     int rf = 0;             // compuesto por RF: la consola pasa por su modulador y entra por la antena de la tele
     int rfq = 0;            // relación portadora/ruido de la señal RF: 0 = 45 dB, 1 = 35, 2 = 29, 3 = 25 (los niveles de los grados TASO)
     float tint = 0.0f;      // perilla de tinte de la tele, en grados (+ hacia verde, - hacia morado); rango ±50
@@ -77,8 +80,11 @@ struct Cfg {
 //   5 Sanyo LA76814 (NTSC de un solo chip, 1999): R-Y 105° × 0.90, G-Y −118° × 0.30
 //   6 Panasonic AN5308NK: B-Y −2.5°, R-Y 88° × 0.56; G-Y no figura en la hoja: se forma con la matriz de norma
 //     (G-Y = −0.509 R-Y − 0.194 B-Y) a partir de los dos ejes demodulados
+//   7 Toshiba TB1253AN (JVC serie D, 2001), modo 4 de su matriz con las dos atenuaciones puestas: R-Y 105° × 0.89,
+//     G-Y 240° × 0.34 (tabla de fase y amplitud relativas de la hoja de datos; el menú de servicio del AV-27D302 trae
+//     de fábrica CD MATRIX 003, R Y GAIN 001 y G Y PHAS 001)
 // R = Y + m[0]U + m[1]V, G = Y + m[2]U + m[3]V, B = Y + m[4]U + m[5]V.
-enum { DEC_COUNT = 7 };
+enum { DEC_COUNT = 8 };
 static void demodMatrix(int dec, float m[8]) {
     const double d2r = 3.141592653589793 / 180, b = 2.032;
     auto ax = [&](double ang, double g, float& u, float& v) { u = (float)(g * b * cos(ang * d2r)); v = (float)(g * b * sin(ang * d2r)); };
@@ -89,6 +95,7 @@ static void demodMatrix(int dec, float m[8]) {
     case 3: ax(104, 0.90, m[0], m[1]); ax(-122, 0.30, m[2], m[3]); break;
     case 4: ax(-10, 1.0, m[4], m[5]); ax(100, 1.0, m[0], m[1]); ax(235, 0.30 / 1.14, m[2], m[3]); break;
     case 5: ax(105, 0.90, m[0], m[1]); ax(-118, 0.30, m[2], m[3]); break;
+    case 7: ax(105, 0.89, m[0], m[1]); ax(240, 0.34, m[2], m[3]); break;
     case 6: ax(-2.5, 1.0, m[4], m[5]); ax(88, 0.56, m[0], m[1]);
             m[2] = (float)(-0.509 * m[0] - 0.194 * m[4]); m[3] = (float)(-0.509 * m[1] - 0.194 * m[5]); break;
     default: m[0] = 0; m[1] = 1.140f; m[2] = -0.395f; m[3] = -0.581f; break;
@@ -159,7 +166,7 @@ static const char* pcMachine(int m) { return PC_MONS[m].card == 3 ? "ega" : PC_M
 static int gCardLoaded = 0;   // tarjeta con la que arrancó el DOS: 0 VGA/SVGA, 1 o 2 CGA, 3 EGA
 // Ajustes de mandos (sección [mandos] de ajustes.ini)
 static float gDead = 0.12f;                          // zona muerta radial de las palancas (fracción del recorrido)
-static int gStickDpad[SYS_COUNT] = { 1, 0, 0, 0, 0, 1, 1, 1, 0, 1, 0, 1, 1, 1, 1, 1 };   // la palanca izquierda también mueve la cruceta
+static int gStickDpad[SYS_COUNT] = { 1, 0, 0, 0, 0, 1, 1, 1, 0, 1, 0, 1, 1, 1, 1, 1, 0 };   // la palanca izquierda también mueve la cruceta
 static int gDosPad = 0;                              // tipo de mando en DOS (ver DOSPAD_*)
 static void pcPreset(struct Cfg& c, int mon);
 static Cfg defaultsFor(int s) {
@@ -167,7 +174,7 @@ static Cfg defaultsFor(int s) {
     c.vert = 0.38f;
     // separador por época: con la NES, la Mega Drive y el Super Nintendo casi todas las teles separaban con
     // filtro de muesca; en la época de PlayStation, Nintendo 64 y PS2 el filtro peine ya era común
-    if (s == SYS_PS1 || s == SYS_N64 || s == SYS_PS2 || s == SYS_SAT || s == SYS_GC || s == SYS_DC) c.comb = 1;
+    if (s == SYS_PS1 || s == SYS_N64 || s == SYS_PS2 || s == SYS_SAT || s == SYS_GC || s == SYS_DC || s == SYS_VID) c.comb = 1;
     // Perfil "como se jugaba en casa" (tele americana de consumo, por compuesto), versión 31:
     // blanco 9300K+27 MPCD, decodificador americano, negro en 7.5 IRE, limitador, halación, sobrebarrido típico
     // negro: la perilla de brillo de la tele ajustada para que el negro de la consola (0 IRE) sea negro (versión 38.5;
@@ -179,8 +186,10 @@ static Cfg defaultsFor(int s) {
     // la tele real y 0.8 lo acerca (versión 38.2)
     if (s != SYS_PC && s != CFG_CGA) c.bwC = 0.8f;
     // teles de finales de los 90 para PS1, N64 y PS2: modulación de velocidad; la PS2, con el cañón mejorado
-    if (s == SYS_PS1 || s == SYS_N64 || s == SYS_PS2 || s == SYS_SAT || s == SYS_GC || s == SYS_DC) c.svm = 1;
-    if (s == SYS_PS2 || s == SYS_GC || s == SYS_DC) c.gun = 1;
+    if (s == SYS_PS1 || s == SYS_N64 || s == SYS_PS2 || s == SYS_SAT || s == SYS_GC || s == SYS_DC || s == SYS_VID) c.svm = 1;
+    if (s == SYS_PS2 || s == SYS_GC || s == SYS_DC || s == SYS_VID) c.gun = 1;
+    // ventana de Windows: la tele de la época del DVD, como la PS2 y la GameCube; sin adelanto (no hay estado que guardar)
+    if (s == SYS_VID) c.ahead = 0;
     // Atari 2600: solo tenía salida de RF (el modulador va dentro de la consola)
     if (s == SYS_A26) { c.cable = 0; c.rf = 1; }
     // Arcade: monitor RGB de 15 kHz (Wells-Gardner K7000: 12 MHz a -3 dB), sin realce, sin modulación de velocidad,
@@ -204,7 +213,7 @@ static void pcPreset(Cfg& c, int mon) {
     if (!pcRgbMon(mon)) return;
     c.bwY = PC_MONS[mon].bw; c.color = 3; c.halo = 1; c.abl = 0; c.spotK = 1.0f;
 }
-static Cfg gCfgSys[CFG_COUNT] = { defaultsFor(SYS_SNES), defaultsFor(SYS_PC), defaultsFor(SYS_PS1), defaultsFor(SYS_N64), defaultsFor(SYS_PS2), defaultsFor(SYS_MD), defaultsFor(SYS_NES), defaultsFor(SYS_SAT), defaultsFor(SYS_GC), defaultsFor(SYS_ARC), defaultsFor(SYS_DC), defaultsFor(SYS_A26), defaultsFor(SYS_PCE), defaultsFor(SYS_32X), defaultsFor(SYS_C64), defaultsFor(SYS_NAO), defaultsFor(CFG_CGA) };
+static Cfg gCfgSys[CFG_COUNT] = { defaultsFor(SYS_SNES), defaultsFor(SYS_PC), defaultsFor(SYS_PS1), defaultsFor(SYS_N64), defaultsFor(SYS_PS2), defaultsFor(SYS_MD), defaultsFor(SYS_NES), defaultsFor(SYS_SAT), defaultsFor(SYS_GC), defaultsFor(SYS_ARC), defaultsFor(SYS_DC), defaultsFor(SYS_A26), defaultsFor(SYS_PCE), defaultsFor(SYS_32X), defaultsFor(SYS_C64), defaultsFor(SYS_NAO), defaultsFor(SYS_VID), defaultsFor(CFG_CGA) };
 static int slotOf(int s) { return (s == SYS_PC && gPcMon == 2) ? (int)CFG_CGA : s; }
 static Cfg cfg = gCfgSys[SYS_SNES];
 // Teles por marca y modelo. Solo cambian lo que depende de la tele (decodificador, separador, blanco, cañón,
@@ -243,6 +252,21 @@ static const TvModel TV_MODELS[] = {
     // Trinitron curva de 1997 sin S-Video (solo RF y compuesto): mismo jungla CXA2025AS y mismo tubo A68KZJ50X que la
     // KV-27S25 (crtdatabase.com), sin el chip de peine: separa con el filtro de muesca del jungla
     { L"Sony Trinitron KV-27S22 (1997): CXA2025AS, sin peine (filtro de muesca)", 2, 3, 0, 0, 0, 1.0f, 0.06f, 27.0f, 0.8f },
+    // JVC serie D (2001): jungla Toshiba TB1253AN en el modo de fábrica (decodificador 7), peine digital de 3 líneas
+    // Toshiba TC90A53N (crtdatabase.com). Su SVM queda en el valor de fábrica del menú: no figura en el del AV-27D302,
+    // apagada (en el AV-27D502 SVM GAIN viene en 003, que en la hoja de la TB1253AN es OFF). Blanco frío de consumo:
+    // supuesto. No se modela el realce de bordes verticales del peine.
+    { L"JVC AV-27D302 (serie D, 2001): Toshiba TB1253AN, peine de 3 líneas", 7, 3, 2, 0, 0, 1.0f, 0.06f, 27.0f, 0.8f },
+    // Sony XBR de 32" con entrada por componentes (1997): CXA2025AS (eje de EE. UU.), modulación de velocidad que no se
+    // puede apagar ni en el menú de servicio (sector.sunthar.com) y peine digital 3D. El peine 3D usa el cuadro anterior;
+    // con 240p la fase del color no se invierte de cuadro a cuadro y el peine adaptable trabaja en su modo de líneas:
+    // SUPUESTO, peine de 3 líneas.
+    { L"Sony Trinitron KV-32XBR48 (1997, 32\"): CXA2025AS, peine 3D, modulación de velocidad", 2, 3, 2, 1, 0, 1.0f, 0.06f, 32.0f, 0.8f },
+    // Monitor de Commodore (Philips CM8500, 1988), versión NTSC: decodificador Philips TDA4570 (esquema del 1084), con
+    // los ejes de la norma: R-Y y B-Y a 90° y relación (R-Y)/(B-Y) 0.79, la de la norma (hoja de datos); la TDA3505 hace
+    // la matriz. Sin peine (filtro de la TDA4570). Tubo Philips M34EAQ: blanco 9300 K + 27 MPCD (el de los monitores de
+    // PC). Entrada de luma y croma separadas (S-Video). 13" visibles.
+    { L"Commodore 1084S (monitor, 1988): Philips TDA4570, ejes de norma, 13\"", 0, 3, 0, 0, 0, 1.0f, 0.06f, 13.0f, 0.8f },
 };
 static const int TV_MODEL_COUNT = (int)(sizeof(TV_MODELS) / sizeof(TV_MODELS[0]));
 // Máscara de cada tubo (versión 93): tipo (0 rejilla de apertura, franjas continuas; 1 ranuras) y paso horizontal de
@@ -251,8 +275,10 @@ static const int TV_MODEL_COUNT = (int)(sizeof(TV_MODELS) / sizeof(TV_MODELS[0])
 // 27" posterior, KV-27S46: 0.75; PVM-2530 de 27": 0.73); WEGA KV-27FS, FD Trinitron M68LNH050X "más fina que las curvas":
 // 0.70; Panasonic M68LNK161X, RCA A68ADT27X01 y Philips A68AJB82X, ranuras: 0.80 (27" de ranuras: Hitachi 27CX01B 0.80,
 // tubo Samsung de la CT-27G6 0.87). "Ninguna en particular": la de la KV-27S22.
+// JVC AV-27D302: ranuras de 0.87 (tubo Samsung A68QDN891X). KV-32XBR48: tubo A80JYV50X; supuesto 0.90, el paso
+// publicado del A80JYV10X de la misma familia (PVM-3230: "AG pitch 0.9 mm"). Commodore 1084S: ranuras de 0.42.
 struct TvMask { int slot; float pitch; };
-static const TvMask TV_MASKS[] = { {0, 0.75f}, {0, 0.40f}, {0, 0.75f}, {1, 0.80f}, {1, 0.80f}, {1, 0.80f}, {0, 0.25f}, {0, 0.31f}, {0, 0.30f}, {0, 0.70f}, {0, 0.75f} };
+static const TvMask TV_MASKS[] = { {0, 0.75f}, {0, 0.40f}, {0, 0.75f}, {1, 0.80f}, {1, 0.80f}, {1, 0.80f}, {0, 0.25f}, {0, 0.31f}, {0, 0.30f}, {0, 0.70f}, {0, 0.75f}, {1, 0.87f}, {0, 0.90f}, {1, 0.42f} };
 static_assert(sizeof(TV_MASKS) / sizeof(TV_MASKS[0]) == sizeof(TV_MODELS) / sizeof(TV_MODELS[0]), "una máscara por tele");
 static const int TV_DEFAULT = 10;  // tele por defecto: Sony Trinitron KV-27S22 (la "Sony cabezona" de casa, sin peine)
 static int gTvModel = TV_DEFAULT;
@@ -285,7 +311,7 @@ static int gSys = SYS_SNES;
 static double gParX = 8.0 / 7.0;   // ancho de un píxel respecto al alto de una línea (consolas 2D)
 static int gRaw = 0;
 static std::wstring iniPath() { return gDataDir + L"\\ajustes.ini"; }
-static const wchar_t* SECT[CFG_COUNT] = { L"snes", L"pc", L"ps1", L"n64", L"ps2", L"md", L"nes", L"saturn", L"gamecube", L"arcade", L"dreamcast", L"atari2600", L"pcengine", L"32x", L"c64", L"naomi", L"pc_cga" };
+static const wchar_t* SECT[CFG_COUNT] = { L"snes", L"pc", L"ps1", L"n64", L"ps2", L"md", L"nes", L"saturn", L"gamecube", L"arcade", L"dreamcast", L"atari2600", L"pcengine", L"32x", L"c64", L"naomi", L"ventana", L"pc_cga" };
 static float iniF(int s, const wchar_t* k, float d) {
     wchar_t b[64]; wchar_t dd[64]; swprintf(dd, 64, L"%g", d);
     GetPrivateProfileStringW(SECT[s], k, dd, b, 64, iniPath().c_str());
@@ -378,6 +404,7 @@ static void loadCfg() {
         c.setup = (int)iniF(s, L"negro_75", (float)d.setup) != 0;
         c.ahead = std::clamp((int)iniF(s, L"adelanto", (float)d.ahead), 0, 2);
         c.halo = (int)iniF(s, L"halacion", (float)d.halo) != 0;
+        c.tail = (int)iniF(s, L"cola_fosforo", (float)d.tail) != 0;
         c.snes1 = (int)iniF(s, L"snes_1chip", (float)d.snes1) != 0;
         c.tint = std::clamp(iniF(s, L"tinte", d.tint), -50.0f, 50.0f);
         c.bri = std::clamp(iniF(s, L"brillo", d.bri), -20.0f, 20.0f); c.con = std::clamp(iniF(s, L"contraste", d.con), 50.0f, 150.0f);
@@ -427,7 +454,7 @@ static void saveCfg() {
         iniW(s, L"peine", (float)c.comb); iniW(s, L"muesca", c.notch);
         iniW(s, L"haz_simulado", (float)c.beam); iniW(s, L"haz_brillo", c.gain);
         iniW(s, L"resolucion_interna", (float)c.scale);
-        iniW(s, L"color_tubo", (float)c.color); iniW(s, L"entrelazado_tele", (float)c.ilaceTv); iniW(s, L"sobrebarrido", c.overscan); iniW(s, L"modulacion_velocidad", (float)c.svm); iniW(s, L"svm_us", c.svmUs); iniW(s, L"canon", (float)c.gun); iniW(s, L"decodificador", (float)c.dec); iniW(s, L"limitador_corriente", (float)c.abl); iniW(s, L"negro_75", (float)c.setup); iniW(s, L"adelanto", (float)c.ahead); iniW(s, L"halacion", (float)c.halo); iniW(s, L"snes_1chip", (float)c.snes1); iniW(s, L"punto", c.spotK); iniW(s, L"version", 18);
+        iniW(s, L"color_tubo", (float)c.color); iniW(s, L"entrelazado_tele", (float)c.ilaceTv); iniW(s, L"sobrebarrido", c.overscan); iniW(s, L"modulacion_velocidad", (float)c.svm); iniW(s, L"svm_us", c.svmUs); iniW(s, L"canon", (float)c.gun); iniW(s, L"decodificador", (float)c.dec); iniW(s, L"limitador_corriente", (float)c.abl); iniW(s, L"negro_75", (float)c.setup); iniW(s, L"adelanto", (float)c.ahead); iniW(s, L"halacion", (float)c.halo); iniW(s, L"cola_fosforo", (float)c.tail); iniW(s, L"snes_1chip", (float)c.snes1); iniW(s, L"punto", c.spotK); iniW(s, L"version", 18);
     }
     iniFlush();
 }

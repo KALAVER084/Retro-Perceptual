@@ -8,7 +8,7 @@ static void unloadCore() {
     if (!core.h) return;
     // la N64 se prepara y se cierra en el hilo de emulación, el mismo donde corre (ver coreOnWorker)
     if (core.sys == SYS_N64) emuCallWorker([] { core.deinit(); }); else core.deinit();
-    FreeLibrary(core.h);
+    if (core.sys != SYS_VID) FreeLibrary(core.h);   // la captura de ventana no es una DLL
     core = Core(); gKbCb = nullptr; gDisk = {}; gDiskOk = false; gDiskClose = 0;
 }
 // Enlaza las funciones del núcleo y le da las llamadas de vuelta del programa (las mismas para las dos copias)
@@ -47,6 +47,11 @@ static std::wstring coreDll(int sys) {
 static bool loadCore(int sys) {
     if (core.h && core.sys == sys) return true;
     unloadCore();
+    if (sys == SYS_VID) {   // la captura de ventana va dentro del programa (07b_capture)
+        core.h = GetModuleHandleW(nullptr); capBind(core); core.sys = sys;
+        core.set_video_refresh(videoCb); core.set_audio_sample_batch(audioBatchCb); core.init();
+        return true;
+    }
     std::wstring p = gExeDir + L"\\" + coreDll(sys);
     core.h = LoadLibraryW(p.c_str());
     if (!core.h) {

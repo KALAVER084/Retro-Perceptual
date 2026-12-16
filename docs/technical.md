@@ -1,10 +1,10 @@
 # Retro Perceptual: technical document
 
-Version 1.0.0-beta.2 · December 2026 · [En español](tecnico.md)
+Version 1.0.0-beta.3 · December 2026 · [En español](tecnico.md)
 
 ## Summary and processing chain
 
-Retro Perceptual (version 1.0.0-beta.2) reproduces the physical chain that formed the picture on a CRT TV or monitor: it generates each console's electrical signal, passes it through the cable and the TV's circuits, and draws it with a measured electron beam. Every stage has an equation, a source or a stated assumption. The versions cited in the text ("since version 52") are build numbers; 1.0.0-beta.1 is build 115 and 1.0.0-beta.2 is build 117.
+Retro Perceptual (version 1.0.0-beta.3) reproduces the physical chain that formed the picture on a CRT TV or monitor: it generates each console's electrical signal, passes it through the cable and the TV's circuits, and draws it with a measured electron beam. Every stage has an equation, a source or a stated assumption. The versions cited in the text ("since version 52") are build numbers; 1.0.0-beta.1 is build 115, 1.0.0-beta.2 is build 117 and 1.0.0-beta.3 is build 123.
 
 Processing happens per native console pixel, in signal samples, and only at the end is it brought to the monitor's pixels. The stages, in order:
 
@@ -98,6 +98,8 @@ Assumption: Sega and Sony fitted the recommended values (the schematics could no
 | Super Nintendo | Nintendo S-ENC (BA6592F) | Not documented | No trap (matches the WEGA photos) |
 | PS2, GameCube, later N64 | Custom chips with no public datasheet | Unknown | No trap |
 
+**The other encoders (1.0.0-beta.3).** The datasheets give the standard as the typical value. The [Sony CXA1645](https://consolemods.org/wiki/images/1/10/CXA1645.pdf) (Saturn, PlayStation) puts the red, green and blue bars at 104°, 241° and 347° (standard: 103.5°, 240.7° and 347.1°), with relative amplitudes 3.16, 2.95 and 2.24 (the standard's ratio, 0.632 : 0.589 : 0.447) and ±10° and ±10 % tolerance. That spread belongs to each unit, not to each console model: the program's ideal encoder is the datasheets' typical one, not a simplification. What did set each console apart (filters, delay between luma and chroma, board components) is not in those datasheets and is modeled only where there is data: the Mega Drive, Saturn and PlayStation traps and the 2-chip SNES edges.
+
 **GameCube.** The video interface outputs samples at 13.5 MHz, 858 per line. It is treated like the PS2: phase inverted every line, 4:3 picture (or 16:9 with the TV's mode, see "Beam spot").
 
 **Internal resolution (PS1, N64, PS2):** the console draws at 2× or 4× and each X×X block is averaged into one native pixel before the cable; 4×4 dithering is applied at native scale (PS1 via a core option, N64 with a patch to Angrylion, PS2 "Unscaled").
@@ -130,6 +132,8 @@ Naomi assumptions:
 - Monitor bandwidth: 30 MHz.
 - Visible area: 520 × 390 mm.
 - Timing: VGA's (25.175 MHz).
+
+**Windows window (build 120; File → "Show a window on the TV…").** Not a console: any open window (a browser with YouTube, a video player, another program) enters the chain as if it were one. It is captured with Windows.Graphics.Capture (Windows 10 1903 or later), even when another window covers it, and delivered like a DVD player's output: 704 active samples per line at 13.5 MHz (the standard video sampling rate, 4:3 picture), 480 interlaced lines and 59.94 fields per second. Each sample averages the area of the window that falls on it, like a scaler; a window that is not 4:3 gets black bars, like a DVD on a 4:3 TV. A 24 or 30 fps video spreads over the fields on its own, as DVD players did. Color is not converted: it enters as RGB and the NTSC encoder applies its coefficients, as in a real player. It has its own settings and starts from the same factory values as the PS2 and the GameCube. Limits: the sound comes from the captured program and arrives one or two frames ahead of the picture; copy-protected video and, on many PCs, the browser's fullscreen video come out black, because Windows does not hand them to the capture.
 
 ## Cable and luma/chroma separation
 
@@ -239,6 +243,7 @@ U = 2C\sin(\phi + \theta_{\text{comb}}),\qquad V = 2C\cos(\phi + \theta_{\text{c
 | Philips TDA837x / 884x, US matrix | 100°, B−Y gain | 235° × 0.30 / 1.14 | −10° × 1 | Philips datasheet (MAT = 1) |
 | Sanyo LA76814 | 105° × 0.90 | −118° × 0.30 | 0° × 1 | Sanyo datasheet |
 | Panasonic AN5308NK | 88° × 0.56 | −0.509 (R−Y) − 0.194 (B−Y) | −2.5° × 1 | Panasonic datasheet |
+| Toshiba TB1253AN (JVC D-Series), mode 4 | 105° × 0.89 | 240° × 0.34 | 0° × 1 | Toshiba datasheet (phase and amplitude table), factory mode of the AV-27D302 |
 
 Common rule: B−Y with the standard's gain (2.032 U); the other axes relative to it, per each datasheet.
 
@@ -262,7 +267,7 @@ The remaining difference in the very dark areas is attributed mostly to the came
 
 **Tube curve:** L = max(v', 0)^γ with γ = 2.4 (adjustable from 2.0 to 2.8).
 
-**Limitations:** seven specific chips; other brands used similar but not identical axes. The skin-tone correction some chips had is not modeled. In photos of a WEGA, all color came out rotated about 12° toward red over S-Video; it is not applied because its origin (tint, chip or the 1CHIP SNES's encoder) cannot be separated.
+**Limitations:** eight specific chips; other brands used similar but not identical axes. The skin-tone correction some chips had is not modeled. In photos of a WEGA, all color came out rotated about 12° toward red over S-Video; it is not applied because its origin (tint, chip or the 1CHIP SNES's encoder) cannot be separated.
 
 **Tint knob (since version 53).** Every NTSC TV had a tint control to fix skin tones. The circuit shifts the phase of the demodulator's 3.58 MHz reference, which amounts to rotating the (U, V) vector around gray, before the chip's matrix:
 
@@ -288,10 +293,19 @@ Each profile sets what depends on the TV: decoder, separator, tube color, veloci
 | Sony PVM-14M2U (13") | Standard | 2-line comb | P-22, D65 (neutral) | No | Improved | 1.3 |
 | Sony PVM-20M4U | Standard | 2-line comb | SMPTE C, D65 | No | Improved | 1.3 |
 | Sony BVM-20F1U / D20F1U | Standard | 2-line comb | SMPTE C, D65 | No | Improved | 1.3 |
+| JVC AV-27D302 (D-Series, 2001) | Toshiba TB1253AN, mode 4 | 3-line comb | 9300 K + 27 MPCD, SMPTE C | No | Typical | 0.8 |
+| Sony Trinitron KV-32XBR48 (1997, 32") | CXA2025AS, US | 3D comb, as 3-line | 9300 K + 27 MPCD, SMPTE C | Yes | Typical | 0.8 |
+| Commodore 1084S (monitor, 1988, 13") | Philips TDA4570 (standard) | Notch | 9300 K + 27 MPCD, SMPTE C | No | Typical | 0.8 |
 
 Settings are applied in layers: the console's signal (fixed), its factory values, the TV profile on top and, finally, manual tweaks. "Factory defaults" returns to the first two layers plus the chosen TV; if something from the profile is changed, the TV shows as "modified by hand". All profiles put black at 0 IRE (see "Black at 7.5 IRE").
 
-The KV-27S22 has the same jungle chip and tube (A68KZJ50X) as the KV-27S25, but only antenna and composite inputs, with no comb chip. The WEGA uses standard axes because, with photos of a KV-27FS210 over S-Video and RGB, the standard reproduces the colors with half the error of the US axes. Left out for lack of chip data: the JVC D-Series and the 1080i Sony KV-34XBR960.
+The KV-27S22 has the same jungle chip and tube (A68KZJ50X) as the KV-27S25, but only antenna and composite inputs, with no comb chip. The WEGA uses standard axes because, with photos of a KV-27FS210 over S-Video and RGB, the standard reproduces the colors with half the error of the US axes. Left out for lack of chip data: the 1080i Sony KV-34XBR960.
+
+**TVs added in 1.0.0-beta.3 (build 119).** Each comes in with its chip's data; what is missing is a stated assumption.
+
+* **JVC AV-27D302 (D-Series, 2001).** Toshiba TB1253AN jungle chip, Toshiba TC90A53N 3-line digital comb and a 0.87 mm slot-mask tube (crtdatabase). The [TB1253AN datasheet](https://cdn.sunthar.com/documents/shared/6ba60dee-f5af-44d4-a7ca-c068df2883c7-TOSHIBA_1253AN_DS_JP.pdf) gives four bus-selectable color matrices, each with two attenuations. The [AV-27D302 service menu](https://www.manualslib.com/manual/772834/Jvc-Av-27d302.html?page=8) ships with CD MATRIX 003, R Y GAIN 001 and G Y PHAS 001: mode 4 with both attenuations, R−Y at 105° × 0.89 and G−Y at 240° × 0.34. No scan velocity modulation, since it is not in that menu. Assumption: the cool consumer white. The comb's vertical edge enhancement is not modeled.
+* **Sony Trinitron KV-32XBR48 (1997, 32").** The same CXA2025AS as the KV-27S25, with the US axis. Its velocity modulation cannot be turned off, not even in the service menu (sector.sunthar.com). Its digital 3D comb uses the previous frame, but in 240p the chroma phase does not flip from frame to frame and an adaptive comb works with lines; assumption: a 3-line comb. Assumption: a 0.90 mm grille, the published pitch of the PVM-3230's A80JYV10X tube, from the same family as its A80JYV50X.
+* **Commodore 1084S (1988, 13" monitor).** Philips CM8500 chassis. The NTSC version decodes with the Philips TDA4570, per the 1084 schematic. Its [datasheet](https://rcl-radio.ru/wp-content/uploads/2014/09/TDA4570.pdf) gives axes at 90° and an (R−Y)/(B−Y) ratio of 0.79 typical (0.71 to 0.87), which is the standard's (0.701 / 0.886): standard axes, documented. No comb. A 0.42 mm slot mask, visible only in the magnifier. Assumptions: overscan, chroma bandwidth and spot of an ordinary TV.
 
 **Comparison with photos of an RGB-modded KV-27S22 (version 89, no changes).** The [Sunthar guide](https://sector.sunthar.com/guides/crt-rgb-mod/sony-kv-27s22.html) shows the mod: S-Video enters through the IC1261 switch (Mitsumi MM1311A) with luma and chroma separate, with no chroma trap, and RGB enters the CXA2025AS on pins 17 to 20, the on-screen menu input, after the decoder and the sharpness peaking. Its photos of Super Mario World, Super Metroid, Mega Man X and Sonic, set beside program captures with the same profile and cable, match in colors, scan lines and overscan. Two differences remain open:
 
@@ -313,6 +327,9 @@ Photos without overexposure, ideally of the 240p Test Suite, or the jungle's RGB
 | Panasonic CT-27SF35 | [M68LNK161X](https://crtdatabase.com/crts/panasonic/panasonic-ct-27sf35) | Slot | no data | 27" slot references: 0.87 mm (Samsung, [CT-27G6](https://crtdatabase.com/crts/panasonic/panasonic-ct-27g6e)), 0.80 mm ([Hitachi 27CX01B](https://crtdatabase.com/crts/hitachi/hitachi-27cx01b)) |
 | RCA F27676BC | [A68ADT27X01](https://crtdatabase.com/tubes/a68adt27x01) | Slot | no data | Same as above |
 | Philips-Magnavox TP2784 | [A68AJB82X](https://crtdatabase.com/crts/philips-magnavox/philips-tp2784-c101) | Slot | no data | Same as above |
+| JVC AV-27D302 | A68QDN891X (Samsung) | Slot | 0.87 mm | Data (crtdatabase) |
+| Sony KV-32XBR48 | A80JYV50X | Aperture grille | 0.90 mm | Assumption: the PVM-3230's A80JYV10X, same family |
+| Commodore 1084S | Philips M34EAQ | Slot | 0.42 mm | Data (crtdatabase); magnifier only |
 
 Professional monitors have published pitches; consumer TVs do not. The three slot-mask sets need a different shape: columns of vertical slots cut by horizontal bridges and offset half a slot between neighboring columns, so light does not form continuous stripes as on a Trinitron. Consumer tubes' pitch is not published: the table's assumptions are used, to be confirmed with tube datasheets or scaled macro photos. Slot and bridge lengths come from patents (below).
 
@@ -342,7 +359,7 @@ Average light stays exact at every level and the stripes' peak just touches the 
 | 0.70 | 21 % | 0.70 | 1.00 |
 | 1.00 | 0 % | 1.00 | 1.00 |
 
-A CRT showed the stripes on white too. That needs light above reference white, which only an HDR output gives.
+A CRT showed the stripes on white too. That needs light above reference white, which only an HDR output gives; inside the magnifier they show by lowering the exposure (see "Pause and magnifier").
 
 **HDR output (build 111; experimental, untested on a real HDR monitor).** Off by default. When on and Windows HDR is active on that monitor, presentation switches to scRGB (floating-point linear light, 1.0 = 80 nits). The picture's white sits at B nits (200 by default) and H = peak / B is how much more the monitor gives; the peak is the one Windows reports (DXGI), or 1000 nits if it reports none. The grille uses the same calculation as above with H in place of 1:
 
@@ -631,7 +648,23 @@ Behind the spot there is a trail that ends in red. At 5 lines, red keeps 42 % an
 
 **"Eye" step and game advance.** The fastest step exposes a whole field: each point gets exactly one full emission, the picture does not flicker and the clock runs in real time. In slow motion the console advances one frame each time the scan finishes a field. Where the beam has passed, the new frame shows; where it has not arrived yet, the previous one's tail. The two only mix in the band the beam has just crossed, mostly through red, which takes about 0.85 ms to fall to 10 %. While slow motion lasts there is no sound and the controllers do not reach the game, and the refreshes it presents less often do not count as lost for F8.
 
-**Pause and magnifier (version 103).** Ctrl+P stops the game and leaves the picture with the full TV simulation, without the F8 beam scan; Ctrl+period advances one frame. The magnifier (Ctrl+L) enlarges the picture under the mouse 2 to 16 times. Since build 114 it does not blow up monitor pixels: it recomputes the tube's last stage (beam profile, grille, slow motion and F8) for its square alone, with Z times more pixels. The grille is computed with P·Z pixels per triad, so it shows even where it does not fit at normal size (P < 2.5): a mask at 1.6 pixels per triad becomes 6.4 with the magnifier at 4×. This is what the eye saw up close to the glass, which is why the eye blur is not applied inside the magnifier. The signal, cable and TV are not recomputed: the magnifier reads the same results as the normal picture. With the magnifier on, F12 also saves its square separately. PC monitors (build 115): the Sony Multiscan 15sf is a Trinitron with a 0.25 mm aperture grille (stripes, like the Trinitron TVs); the IBM 5153 (0.38 mm), IBM 5154 (0.31 mm), IBM 8513 and NEC MultiSync 3D (0.28 mm) have dot masks. On these the spec-sheet pitch is the diagonal distance between two dots of the same color, and horizontally it gives 0.866 of that (0.28 mm → 0.24 mm; patents US6342759 and US6486596). The dots sit in regular triangles, in horizontal rows every half pitch, each p/√3 from the next in its row, with the color rotating so that same-colored dots form triangles of side p. The same 60 % covered area as the stripes is assumed. Each pixel averages 4 × 4 samples; the row repeats every 3 dots and the pattern every p vertically, and both are rounded to whole pixels. It is drawn when the dot rows (half a pitch) are 2.5 pixels apart or more: at normal size none of the four gets there (the 5153 has 2.9 pixels per triad horizontally, but its rows are 1.7 apart), so it shows only in the magnifier. CGA over composite goes to a TV and has no monitor mask.
+**Pause and magnifier (version 103).** Ctrl+P stops the game and leaves the picture with the full TV simulation, without the F8 beam scan; Ctrl+period advances one frame. The magnifier (Ctrl+L) enlarges the picture under the mouse 2 to 16 times. Since build 114 it does not blow up monitor pixels: it recomputes the tube's last stage (beam profile, grille, slow motion and F8) for its square alone, with Z times more pixels. The grille is computed with P·Z pixels per triad, so it shows even where it does not fit at normal size (P < 2.5): a mask at 1.6 pixels per triad becomes 6.4 with the magnifier at 4×. This is what the eye saw up close to the glass, which is why the eye blur is not applied inside the magnifier. The signal, cable and TV are not recomputed: the magnifier reads the same results as the normal picture. With the magnifier on, F12 also saves its square separately. PC monitors (build 115): the Sony Multiscan 15sf is a Trinitron with a 0.25 mm aperture grille (stripes, like the Trinitron TVs); the IBM 5153 (0.38 mm), IBM 5154 (0.31 mm), IBM 8513 and NEC MultiSync 3D (0.28 mm) have dot masks. On these the spec-sheet pitch is the diagonal distance between two dots of the same color, and horizontally it gives 0.866 of that (0.28 mm → 0.24 mm; patents US6342759 and US6486596). The dots sit in regular triangles, in horizontal rows every half pitch, each p/√3 from the next in its row, with the color rotating so that same-colored dots form triangles of side p. The same 60 % covered area as the stripes is assumed. Each pixel averages 4 × 4 samples; the row repeats every 3 dots and the pattern every p vertically, and both are rounded to whole pixels. It is drawn when the dot rows (half a pitch) are 2.5 pixels apart or more: at normal size none of the four gets there (the 5153 has 2.9 pixels per triad horizontally, but its rows are 1.7 apart), so it shows only in the magnifier. CGA over composite goes to a TV and has no monitor mask. Since build 121 the grille is drawn whole inside the magnifier, on white too, like a well-exposed macro photo: the magnifier's exposure drops by a fixed amount, 1/K (with HDR, min(1, H/K)), so the brightest phosphor of white just reaches the screen's maximum. White shows as pure, separate stripes and dark areas keep their ratio to white; before, the grille faded out in bright areas (see "Grille brightness") and in the magnifier a dark gray shone almost as bright as white.
+
+**Long phosphor afterglow (build 118; "Phosphor afterglow" checkbox, on by default).** The zinc-sulfide green (ZnS:Cu,Al) and blue (ZnS:Ag) phosphors do not go fully dark within a frame: they leave a faint, slow tail, seen as a blue-green trail behind anything moving over a dark background. Sony measured it in its [patent US5825124](https://patents.google.com/patent/US5825124), written for 120 Hz tubes (light left after the excitation stops):
+
+| Phosphor | At 8 ms | At 16 ms |
+| --- | --- | --- |
+| Red, Y₂O₂S:Eu | 0.25 % | 0 % |
+| Green, ZnS:Cu,Al | 0.95 % | 0.6 % |
+| Blue, ZnS:Ag | 0.9 % | 0.5 % |
+
+There is no measurement past 16 ms. Assumption: the tail follows the power law through those two points (t^−0.66 for green, t^−0.85 for blue) and ends around 1.5 s. It is approximated with four exponentials of 15, 60, 240 and 800 ms, within about 5 % between 16 ms and 1 s. Red has no tail. Each term is a first-order filter per point of the line:
+
+```latex
+y_i \leftarrow y_i\,d_i + a_i L\,(1 - d_i),\qquad d_i = e^{-T/\tau_i},\qquad L' = L\Big(1 - \sum_i a_i\Big) + \sum_i y_i
+```
+
+With a still picture L' = L: total light does not change, it is only spread over time, and when something goes dark what is left is Σ aᵢ dᵢᵏ, the curve above. Amplitudes: green 0.0074, 0.0031, 0.0001 and 0.0012; blue 0.0082, 0.0021, 0.0003 and 0.0005. Behind something that was lit for a few frames, about 0.4 to 0.5 % of its brightness remains (12 to 17 of 255 on an ordinary screen), down to 1 to 5 of 255 in about 80 ms; over bright areas it does not show, as on the TV. While paused the tail does not advance. The starting point was a video of a KV-27S42 over composite with Donkey Kong Country's Rare logo, which leaves that blue-green trail; the camera amplifies low levels, so in person it was shorter than in the video.
 
 ## Scanlines
 
@@ -663,8 +696,11 @@ The firmest data are the consoles' clocks, the NES signal, the Sony decoder axes
 | 2-chip SNES video chip edges | One oscilloscope measurement | A single console; does not say where it was measured |
 | Phosphor decay | P22 phosphor tables | Red 0.3 to 1 ms depending on the blend |
 | Saturn: 427 dots per line in 320 | Community tables | Affects only the color phase |
+| Green and blue phosphor afterglow | Sony patent US5825124 (8 and 16 ms) | Extrapolated past 16 ms |
+| TB1253AN and TDA4570 axes | Datasheets and service menu | Factory mode of a single model (AV-27D302) |
+| KV-32XBR48 grille | Pitch of the PVM-3230's sibling tube | Assumption |
 
-**Outside the model:** PAL; RF faults without measurements (sync loss, color killing, modulator bars, the 920 kHz beat when detuned); the adaptive part of combs; dot masks and masks too fine for the screen, outside the magnifier; geometry, convergence and edge focus (tube imperfections, left out on purpose); phosphor persistence outside slow motion; each console's real encoder, except the Mega Drive, Saturn and PlayStation traps and the 2-chip SNES chip's edges; chromatic adaptation for playing with lights on.
+**Outside the model:** PAL; RF faults without measurements (sync loss, color killing, modulator bars, the 920 kHz beat when detuned); the adaptive part of combs; dot masks and masks too fine for the screen, outside the magnifier; geometry, convergence and edge focus (tube imperfections, left out on purpose); each encoder's own filters and delays (the datasheets give only the typical value, which is the standard), except the Mega Drive, Saturn and PlayStation traps and the 2-chip SNES chip's edges; the 3D mode of combs and the JVC comb's vertical edge enhancement; chromatic adaptation for playing with lights on.
 
 **Recommended monitor:** brightness about 100 to 150 cd/m² (25 % on the Predator Helios 16, \~520 cd/m² IPS panel), no night light or auto brightness, sRGB profile, dim room.
 
@@ -701,3 +737,8 @@ Pending comparison: the same pattern (240p Test Suite) through crt-beans and Ret
 - [RetroRGB: SNES version comparison](https://www.retrorgb.com/?p=968) and [shmups: SNES 2-CHIP filter mod](https://shmups.system11.org/viewtopic.php?p=1373128)
 - [nesdev: SNES version differences](https://snes.nesdev.org/wiki/Version_differences)
 - [ePanorama: phosphor decay times](https://www.epanorama.net/documents/video/phosphor_decay.html) and [color tube phosphors (Nichia table)](https://curtpalme.com/forum_archived/CRT%20Phosphors.pdf)
+
+* [Sony patent US5825124](https://patents.google.com/patent/US5825124): afterglow of P22 phosphors at 8 and 16 ms.
+* [Toshiba TB1253AN datasheet](https://cdn.sunthar.com/documents/shared/6ba60dee-f5af-44d4-a7ca-c068df2883c7-TOSHIBA_1253AN_DS_JP.pdf) (Japanese) and [JVC AV-27D302 service manual](https://www.manualslib.com/manual/772834/Jvc-Av-27d302.html?page=8).
+* [Philips TDA4570 datasheet](https://rcl-radio.ru/wp-content/uploads/2014/09/TDA4570.pdf).
+* [Sony CXA1645 datasheet](https://consolemods.org/wiki/images/1/10/CXA1645.pdf).

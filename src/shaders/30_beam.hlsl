@@ -86,3 +86,51 @@ Texture2D<float4> haloSrc : register(t9);
     haloRW[id.xy] = float4(a, 1);
 }
 
+
+// Cola larga del fósforo. Los sulfuros de zinc del verde (ZnS:Cu,Al) y del azul (ZnS:Ag) no se apagan del todo en un
+// cuadro: Sony midió, tras cortar la excitación, 0.95 % y 0.6 % del brillo en el verde y 0.9 % y 0.5 % en el azul a
+// los 8 y 16 ms; el rojo (Y2O2S:Eu) llega a 0 (patente US 5,825,124, tablas 1 a 3). Pasados los 16 ms no hay medición:
+// SUPUESTO, la cola sigue la ley de potencia que pasa por esos dos puntos, t^-0.66 en el verde y t^-0.85 en el azul,
+// aproximada con cuatro exponenciales (15, 60, 240 y 800 ms) y que se acaba hacia 1.5 s.
+// Cada término i es un filtro de primer orden: y_i += (a_i·L - y_i)(1 - d_i) por cuadro. Lo que se ve es
+// L·(1 - Σa_i) + Σy_i: con una imagen fija queda L (la luz total no cambia) y al apagarse algo queda Σa_i·d_i^k.
+cbuffer TL : register(b8) { float4 tlAg, tlAb, tlDg, tlDb; float tlRst, tlP1, tlP2, tlP3; };
+Texture2D<float4> tlInG : register(t13);
+Texture2D<float4> tlInB : register(t14);
+RWTexture2D<float4> tlOutG : register(u3);
+RWTexture2D<float4> tlOutB : register(u4);
+[numthreads(64, 1, 1)] void csTail(uint3 id : SV_DispatchThreadID) {
+    uint k = id.x, y = id.y; if (k >= N || y >= H) return;
+    float4 c = srcT.Load(int3(k, y, 0)); float3 L = max(c.rgb, 0);
+    float4 g = tlRst > 0.5 ? tlAg * L.g : tlInG.Load(int3(k, y, 0));
+    float4 b = tlRst > 0.5 ? tlAb * L.b : tlInB.Load(int3(k, y, 0));
+    g = g * tlDg + tlAg * L.g * (1 - tlDg);
+    b = b * tlDb + tlAb * L.b * (1 - tlDb);
+    tlOutG[uint2(k, y)] = g; tlOutB[uint2(k, y)] = b;
+    dstT[uint2(k, y)] = float4(c.r, c.g * (1 - dot(tlAg, 1)) + dot(g, 1), c.b * (1 - dot(tlAb, 1)) + dot(b, 1), c.a);
+}
+
+// Ventana de Windows por la tele (compilación 120). La ventana capturada se lleva a lo que recibía una tele NTSC de un
+// reproductor de DVD: 704 muestras activas por línea a 13.5 MHz (la frecuencia de muestreo de video estándar, imagen
+// 4:3) y 480 líneas. Cada muestra promedia el área de la ventana que le cae, como un escalador; si la ventana no es
+// 4:3 quedan franjas negras arriba y abajo, o a los lados, como un DVD en una tele 4:3.
+cbuffer CAP : register(b9) { float4 capSrc; float4 capDst; };   // fuente x0, y0, ancho, alto (píxeles); destino igual
+Texture2D<float4> capIn : register(t15);
+RWTexture2D<float4> capOut : register(u5);
+[numthreads(8, 8, 1)] void csCapScale(uint3 id : SV_DispatchThreadID) {
+    if (id.x >= 704 || id.y >= 480) return;
+    float2 p = float2(id.xy) - capDst.xy;
+    if (p.x < 0 || p.y < 0 || p.x >= capDst.z || p.y >= capDst.w) { capOut[id.xy] = float4(0, 0, 0, 1); return; }
+    float2 sc = capSrc.zw / capDst.zw;                  // píxeles de la ventana por muestra
+    float2 a = capSrc.xy + p * sc, b = a + sc;
+    int2 i0 = (int2)floor(a), i1 = (int2)ceil(b) - 1;
+    float3 s = 0; float ws = 0;
+    for (int y = i0.y; y <= i1.y; y++) {
+        float wy = min(b.y, y + 1.0) - max(a.y, (float)y);
+        for (int x = i0.x; x <= i1.x; x++) {
+            float w = wy * (min(b.x, x + 1.0) - max(a.x, (float)x));
+            s += capIn.Load(int3(x, y, 0)).rgb * w; ws += w;
+        }
+    }
+    capOut[id.xy] = float4(s / max(ws, 1e-6), 1);
+}

@@ -72,6 +72,7 @@
 #include "parts/05_audio.inl"
 #include "parts/06_input.inl"
 #include "parts/07_gpu.inl"
+#include "parts/07b_capture.inl"
 #include "parts/08_games.inl"
 #include "parts/09_emulation.inl"
 #include "parts/10_folders.inl"

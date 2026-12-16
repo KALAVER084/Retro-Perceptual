@@ -11,7 +11,7 @@ cbuffer F : register(b1) {
     float4 sm0, sm1, sm2;                  // cámara lenta: (activa, tiempo, línea, parte activa) (inicio horiz., primera línea, campo, entrelazado) (rojo, verde, azul, ayuda)
     float4 sm3;                            // cámara lenta: (exposición en µs de tele, ganancia, libre, libre)
     float4 gr;                             // rejilla: (terna en píxeles, paso vertical de las ranuras en píxeles, puente / paso, normalización)
-    float4 gr2;                            // rejilla: (ganancia del píxel más cubierto, libre, libre, libre)
+    float4 gr2;                            // rejilla: (ganancia del píxel más cubierto, 1 = lupa, libre, libre)
 };
 Texture2D<float4> beamT : register(t2);
 Texture2D<float4> rawT : register(t3);
@@ -203,6 +203,10 @@ float3 grilleMask(float3 c, float2 pos) {
     // versión 100: en lo claro la rejilla pierde contraste en vez de recortar. m promedia 1 y su pico es gr2.x; con
     // profundidad d la luz es c·(1 − d + d·m): el promedio queda exacto y el pico toca justo el máximo del monitor.
     // Hasta 1/gr2.x la rejilla está entera; en el blanco puro desaparece (sin HDR no hay más luz que concentrar).
+    // compilación 121: en la lupa la rejilla va siempre entera, como en una foto macro bien expuesta. La exposición baja
+    // lo justo (fija, no depende de la imagen) para que el fósforo más encendido del blanco toque el máximo: el blanco se
+    // ve como franjas puras separadas y lo oscuro guarda su proporción con el blanco. Con HDR la baja es menor o nula.
+    if (gr2.y > 0.5) return c * min(1, hdrHead() / gr2.x) * h * v / gr.w;
     float mx = max(max(c.r, max(c.g, c.b)), 1e-6);
     // con HDR (experimental) hay luz por encima del blanco: la rejilla se concentra entera hasta ese pico (hdrHead)
     float d = saturate((hdrHead() / mx - 1) / max(gr2.x - 1, 1e-3));

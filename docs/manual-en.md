@@ -1,8 +1,8 @@
 # Retro Perceptual: user manual
 
-Version 1.0.0-beta.2 · December 2026 · [En español](manual.md)
+Version 1.0.0-beta.3 · December 2026 · [En español](manual.md)
 
-How to use Retro Perceptual (version 1.0.0-beta.2): opening games, controls and shortcuts, choosing the TV, and the slow motion, pause, magnifier and recording tools. How it works inside is in the [technical document](technical.md).
+How to use Retro Perceptual (version 1.0.0-beta.3): opening games, controls and shortcuts, choosing the TV, and the slow motion, pause, magnifier and recording tools. How it works inside is in the [technical document](technical.md).
 
 ## Getting started
 
@@ -103,7 +103,7 @@ The most important choices are in two places: the **cable**, in the **Cable (con
 
 For quick comparisons, **Ctrl+K** steps through every cable, from cleanest to dirtiest: RGB, S-Video, composite and RF at 45, 35, 29 and 25 dB. **Ctrl+Shift+K** goes back; with a controller, center button + left trigger. When the cable, the TV or F2 changes, a label with the TV and cable ("Sony Trinitron KV-27S25 · RF 29 dB") shows at the bottom left for about 4 seconds and goes away by itself. The label also appears in "record what you see", so the video says what is being shown.
 
-**TV.** Choosing a model loads its factory values: the chip that decodes color, the filter that separates brightness and color, the phosphor mask, the tube size and the beam spot. If you then change something, the TV shows as "modified by hand". **Factory defaults** (bottom right in F3) returns to that console's values with the chosen TV.
+**TV.** Choosing a model loads its factory values: the chip that decodes color, the filter that separates brightness and color, the phosphor mask, the tube size and the beam spot. If you then change something, the TV shows as "modified by hand". **Factory defaults** (bottom right in F3) returns to that console's values with the chosen TV. Since 1.0.0-beta.3 the list also has the JVC AV-27D302 (D-Series), the Sony Trinitron KV-32XBR48 and the Commodore 1084S monitor.
 
 **F3 settings**, by group:
 
@@ -113,7 +113,7 @@ For quick comparisons, **Ctrl+K** steps through every cable, from cleanest to di
 | Color | Tube color (phosphors and white), decoder, black at 7.5 IRE, tint, tube gamma |
 | Knobs | TV brightness and contrast, for this game or the whole system |
 | Sharpness | Brightness and color bandwidths, spot size, edge peaking, chroma trap, scan velocity modulation (SVM) |
-| Tube | Phosphor grille, glass halation, beam current limiter (ABL), overscan, frame-by-frame chroma crawl, field-by-field interlace |
+| Tube | Phosphor grille, glass halation, phosphor afterglow, beam current limiter (ABL), overscan, frame-by-frame chroma crawl, field-by-field interlace |
 | Picture | Aspect ratio, internal resolution (PlayStation, N64, PS2), run-ahead |
 | Sizes | TV size and couch distance; your monitor's size and your eye distance (for the eye blur, experimental) |
 | Experimental | Beam scan (F8) and its brightness, eye blur, HDR output and its white (untested) |
@@ -122,9 +122,27 @@ For quick comparisons, **Ctrl+K** steps through every cable, from cleanest to di
 
 **Phosphor grille.** It is on for every TV where it fits on your screen: it turns itself off when each phosphor triad would take less than about 2.5 pixels. That is why professional monitors, with finer masks, do not show it.
 
+**Phosphor afterglow.** On by default. A real tube's green and blue phosphors do not go fully dark within a frame: anything moving over a dark background leaves a faint, short blue-green trail (in Donkey Kong Country's intro, the Rare logo as it shrinks). Over bright areas it does not show. Turn it off in F3 with the "Phosphor afterglow" checkbox.
+
 **F2** removes the TV and shows the pixels as they leave the console, for comparison.
 
 **HDR output (experimental, untested).** Nobody has seen it work on a real HDR monitor yet: it was written without one to test on. It is off and is turned on in F3. It only acts if Windows HDR is on for the window's monitor; otherwise everything stays in SDR. With HDR, the picture's white sits at the nits you choose (200 by default) and the light the monitor gives above it is used for what a CRT did: the full grille on white too, and the beam scan (F8) without losing brightness. Screenshots, recordings and exported videos still come out in SDR. If you have an HDR monitor and try it, send registro.txt and a photo of the screen.
+
+## Showing a window on the TV
+
+Any window open in Windows (the browser with YouTube, a video player, another program) can be shown on the simulated TV, as if it were one more console.
+
+1. Open the video or program and leave its window open. It can be covered by Retro Perceptual, but not minimized.
+2. In **File > Show a window on the TV…** pick the window from the list.
+3. Choose cable and TV as with any console. It has its own settings in F3, separate from the games.
+
+The picture arrives like a DVD player's: 480 interlaced lines, 4:3. Only the inside of the window is taken, without the title bar; if it is not 4:3, black bars go above and below or at the sides. The magnifier, slow motion, F12 and recording all work.
+
+* **Sound:** it still comes from the captured program, one or two frames ahead of the picture.
+* **YouTube without fullscreen:** change `youtube.com/watch?v=CODE` to `youtube.com/embed/CODE` and maximize the browser window. The page shows only the player.
+* **Black screen:** the browser's fullscreen video (F11) usually comes out black, because the browser sends it straight to the graphics card. Use the trick above, or turn off "Use graphics acceleration when available" in the browser. Copy-protected video (Netflix, Disney+ and the like) always comes out black.
+* **Yellow border:** Windows draws a yellow border around the captured window to show it is being captured. It does not show on the TV.
+* Windows 10 version 1903 or later is required. If the window is closed, the last picture stays.
 
 ## Beam slow motion
 
@@ -156,7 +174,7 @@ To record slow motion, use **Record what you see** (Ctrl+Shift+F12).
 
 It is for looking closely at:
 
-- the phosphor grille, complete in dark areas and fading in bright ones;
+- the phosphor grille, complete on white too: the magnifier lowers its brightness so the phosphor stripes do not saturate, so it looks darker than the normal picture;
 - the beam profile and the scanlines;
 - color bleed and crawling dots over composite.
 

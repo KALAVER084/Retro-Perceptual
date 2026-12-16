@@ -1,8 +1,8 @@
 # Retro Perceptual: manual de uso
 
-Versión 1.0.0-beta.2 · diciembre de 2026 · [English](manual-en.md)
+Versión 1.0.0-beta.3 · diciembre de 2026 · [English](manual-en.md)
 
-Cómo usar Retro Perceptual (versión 1.0.0-beta.2): abrir juegos, controles y atajos, elegir la tele, y las herramientas de cámara lenta, pausa, lupa y grabación. Cómo funciona por dentro está en el [documento técnico](tecnico.md).
+Cómo usar Retro Perceptual (versión 1.0.0-beta.3): abrir juegos, controles y atajos, elegir la tele, y las herramientas de cámara lenta, pausa, lupa y grabación. Cómo funciona por dentro está en el [documento técnico](tecnico.md).
 
 ## Primeros pasos
 
@@ -103,7 +103,7 @@ Lo más importante se elige en dos lugares: el **cable**, en el menú **Cable (c
 
 Para comparar rápido, **Ctrl+K** pasa por todos los cables, del más limpio al más sucio: RGB, S-Video, compuesto y RF de 45, 35, 29 y 25 dB. **Ctrl+Mayús+K** va al revés; con el mando, botón central + gatillo izquierdo. Al cambiar el cable, la tele o F2, aparece unos 4 segundos abajo a la izquierda un rótulo con la tele y el cable («Sony Trinitron KV-27S25 · RF 29 dB»), que se va solo. El rótulo también sale en «grabar lo que ves», así el video dice qué se está viendo.
 
-**Tele.** Al elegir un modelo, se cargan sus valores de fábrica: el chip que decodifica el color, el filtro que separa brillo y color, la máscara de fósforo, el tamaño del tubo y el punto del haz. Si después cambias algo, la tele aparece como «modificada a mano». **Valores de fábrica** (abajo a la derecha en F3) vuelve a los de esa consola con la tele elegida.
+**Tele.** Al elegir un modelo, se cargan sus valores de fábrica: el chip que decodifica el color, el filtro que separa brillo y color, la máscara de fósforo, el tamaño del tubo y el punto del haz. Si después cambias algo, la tele aparece como «modificada a mano». **Valores de fábrica** (abajo a la derecha en F3) vuelve a los de esa consola con la tele elegida. Desde la 1.0.0-beta.3 la lista incluye también la JVC AV-27D302 (serie D), la Sony Trinitron KV-32XBR48 y el monitor Commodore 1084S.
 
 **Ajustes de F3**, por grupos:
 
@@ -113,7 +113,7 @@ Para comparar rápido, **Ctrl+K** pasa por todos los cables, del más limpio al 
 | Color | Color del tubo (fósforos y blanco), decodificador, negro en 7.5 IRE, tinte, gamma del tubo |
 | Perillas | Brillo y contraste de la tele, de este juego o de todo el sistema |
 | Nitidez | Anchos de banda del brillo y del color, tamaño del punto, realce de bordes, trampa del color, modulación de velocidad (SVM) |
-| Tubo | Rejilla de fósforo, halación del vidrio, limitador de corriente (ABL), sobrebarrido, arrastre del color cuadro a cuadro, entrelazado campo a campo |
+| Tubo | Rejilla de fósforo, halación del vidrio, cola del fósforo, limitador de corriente (ABL), sobrebarrido, arrastre del color cuadro a cuadro, entrelazado campo a campo |
 | Imagen | Proporción, resolución interna (PlayStation, N64, PS2), adelanto de cuadros |
 | Tamaños | Tamaño de la tele y distancia del sillón; tamaño de tu monitor y distancia a tus ojos (para el desenfoque del ojo, experimental) |
 | Experimental | Barrido del haz (F8) y su brillo, desenfoque del ojo, salida HDR y su blanco (sin probar) |
@@ -122,9 +122,27 @@ Para comparar rápido, **Ctrl+K** pasa por todos los cables, del más limpio al 
 
 **Rejilla de fósforo.** Viene encendida en todas las teles donde cabe en tu pantalla: se apaga sola si cada terna de fósforos ocupa menos de unos 2.5 píxeles. Por eso los monitores profesionales, con máscaras más finas, no la muestran.
 
+**Cola del fósforo.** Viene encendida. Los fósforos verde y azul de un tubo real no se apagan del todo en un cuadro: lo que se mueve sobre un fondo oscuro deja una estela verde azulada, tenue y corta (en la intro de Donkey Kong Country, el logo de Rare al achicarse). Sobre lo claro no se nota. Se apaga en F3 con la casilla «Cola del fósforo».
+
 **F2** quita la tele y muestra los píxeles tal como salen de la consola, para comparar.
 
 **Salida HDR (experimental, sin probar).** Nadie la ha visto funcionar todavía en un monitor HDR real: se escribió sin uno para probarla. Viene apagada y se enciende en F3. Solo actúa si Windows tiene el HDR encendido en el monitor de la ventana; si no, todo sigue en SDR. Con HDR, el blanco de la imagen queda en los nits que elijas (200 por defecto) y la luz que el monitor da por encima se usa para lo que un CRT sí hacía: la rejilla entera también sobre el blanco y el barrido del haz (F8) sin perder brillo. Las capturas, las grabaciones y los videos exportados siguen saliendo en SDR. Si tienes un monitor HDR y lo pruebas, manda registro.txt y una foto de la pantalla.
+
+## Pasar una ventana por la tele
+
+Cualquier ventana abierta en Windows (el navegador con YouTube, un reproductor de video, otro programa) se puede ver en la tele simulada, como si fuera una consola más.
+
+1. Abre el video o el programa y deja su ventana abierta. Puede quedar tapada por Retro Perceptual, pero no minimizada.
+2. En **Archivo > Pasar una ventana por la tele…** elige la ventana en la lista.
+3. Elige cable y tele como con cualquier consola. Tiene sus propios ajustes en F3, separados de los juegos.
+
+La imagen llega como la de un reproductor de DVD: 480 líneas entrelazadas, 4:3. Se toma solo el interior de la ventana, sin la barra de título; si no es 4:3, quedan franjas negras arriba y abajo o a los lados. Funcionan la lupa, la cámara lenta, F12 y la grabación.
+
+* **Sonido:** lo sigue dando el programa capturado, y llega uno o dos cuadros antes que la imagen.
+* **YouTube sin pantalla completa:** cambia `youtube.com/watch?v=CÓDIGO` por `youtube.com/embed/CÓDIGO` y maximiza la ventana del navegador. La página muestra solo el reproductor.
+* **Pantalla negra:** el video a pantalla completa del navegador (F11) suele salir en negro, porque el navegador lo manda directo a la tarjeta gráfica. Usa el truco de arriba, o desactiva en el navegador «Usar aceleración de gráficos cuando esté disponible». El video con protección anticopia (Netflix, Disney+ y parecidos) siempre sale en negro.
+* **Borde amarillo:** Windows dibuja un borde amarillo alrededor de la ventana capturada, para avisar que se está capturando. No aparece en la tele.
+* Hace falta Windows 10 versión 1903 o posterior. Si la ventana se cierra, queda la última imagen.
 
 ## Cámara lenta del haz
 
@@ -156,7 +174,7 @@ Para grabar la cámara lenta, usa **Grabar lo que ves** (Ctrl+Mayús+F12).
 
 Sirve para mirar de cerca:
 
-- la rejilla de fósforo, entera en lo oscuro y desvaneciéndose en lo claro;
+- la rejilla de fósforo, entera también sobre el blanco: la lupa baja su brillo para que las franjas de fósforo no se saturen, así que se ve más oscura que la imagen normal;
 - el perfil del haz y las líneas de barrido;
 - el sangrado del color y los puntos que se arrastran en el compuesto.
 

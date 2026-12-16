@@ -3,13 +3,31 @@
 
 // ============================================================ ventana principal
 enum { M_OPEN = 1, M_RESET, M_SAVE, M_LOAD, M_EXIT, M_COMP, M_SVID, M_RGB, M_RAW, M_SET, M_FULL, M_HELP, M_STATS, M_PADS, M_BEAM,
-       M_CONT, M_DISC, M_SHOT, M_SLOTUP, M_SLOTDN, M_SLOW, M_LANG_EN, M_LANG_ES, M_RF, M_RFQ0, M_RFQ1, M_RFQ2, M_RFQ3, M_FOLDERS, M_REC, M_SCR, M_EXPORT, M_EXPRES0, M_EXPRES1, M_EXPRES2, M_EXPRES3, M_CABLENEXT, M_CABLEPREV, M_RECENT0 = 1000 };
+       M_CONT, M_DISC, M_SHOT, M_SLOTUP, M_SLOTDN, M_SLOW, M_LANG_EN, M_LANG_ES, M_RF, M_RFQ0, M_RFQ1, M_RFQ2, M_RFQ3, M_FOLDERS, M_REC, M_SCR, M_EXPORT, M_EXPRES0, M_EXPRES1, M_EXPRES2, M_EXPRES3, M_CABLENEXT, M_CABLEPREV, M_CAPWIN, M_RECENT0 = 1000 };
 static WINDOWPLACEMENT gPrevPl{ sizeof(WINDOWPLACEMENT) };
 // Pantalla completa: el puntero se ve al moverlo y se esconde tras 2 s quieto, solo sobre la ventana del juego
 // (antes se ocultaba para todo el programa y no se podían usar los ajustes)
 static DWORD gCurMove = 0; static POINT gCurPos{ -1, -1 };
 static bool cursorHidden() { return gFull && !gMouseCap && GetTickCount() - gCurMove > 2000; }
 static HMENU gMenu = nullptr;
+// Elegir la ventana que pasa por la tele: un menú con las ventanas abiertas, donde esté el puntero
+static void pickWindow() {
+    std::vector<CapCand> v; EnumWindows(capEnum, (LPARAM)&v);
+    if (v.empty()) { MessageBoxW(gWnd, T(L"No hay otras ventanas abiertas para pasar por la tele."), APPNAME, MB_ICONINFORMATION); return; }
+    if (v.size() > 40) v.resize(40);
+    HMENU m = CreatePopupMenu();
+    AppendMenuW(m, MF_STRING | MF_GRAYED, 0, T(L"Elige la ventana (puede quedar tapada, no minimizada):"));
+    AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+    for (size_t i = 0; i < v.size(); i++) {
+        std::wstring t = v[i].title; if (t.size() > 70) t = t.substr(0, 67) + L"…";
+        for (size_t k = 0; (k = t.find(L'&', k)) != std::wstring::npos; k += 2) t.insert(k, 1, L'&');   // & se vería como atajo
+        AppendMenuW(m, MF_STRING | (IsIconic(v[i].h) ? MF_GRAYED : 0), 100 + i, t.c_str());
+    }
+    POINT p; GetCursorPos(&p);
+    int id = (int)TrackPopupMenu(m, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN | TPM_TOPALIGN, p.x, p.y, 0, gWnd, nullptr);
+    DestroyMenu(m);
+    if (id >= 100 && id < 100 + (int)v.size()) startCapture(v[id - 100].h, v[id - 100].title);
+}
 static void updateMenu() {
     {   int cur = cfg.rf ? M_RF : (cfg.cable <= 2 ? M_COMP + cfg.cable : -1);
         for (int i : { (int)M_COMP, (int)M_SVID, (int)M_RGB, (int)M_RF }) {
@@ -73,6 +91,7 @@ static void command(int id) {
     case M_SLOTUP: changeSlot(1); break;
     case M_SLOTDN: changeSlot(-1); break;
     case M_OPEN: openDialog(); break;
+    case M_CAPWIN: pickWindow(); break;
     case M_FOLDERS: showFolders(); break;
     case M_RESET: if (gLoaded) { emuSync(); emuCall([] { core.reset(); }); setTitle(L"reiniciado"); } break;
     case M_SAVE: saveState(); break;
@@ -427,6 +446,7 @@ static void buildMenu() {
     gMenu = CreateMenu();
     HMENU mf = CreatePopupMenu(), mc = CreatePopupMenu(), mi = CreatePopupMenu(), mh = CreatePopupMenu();
     AppendMenuW(mf, MF_STRING, M_OPEN, T(L"Abrir juego…\tCtrl+O"));
+    AppendMenuW(mf, MF_STRING, M_CAPWIN, T(L"Pasar una ventana por la tele…"));
     AppendMenuW(mf, MF_STRING, M_FOLDERS, T(L"Carpetas de juegos y BIOS…"));
     gRecentMenu = CreatePopupMenu(); if (gRecent.empty()) loadRecents(); rebuildRecentMenu();
     AppendMenuW(mf, MF_POPUP, (UINT_PTR)gRecentMenu, T(L"Juegos recientes"));
@@ -718,7 +738,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR, int show) {
             // adelanto y la preparación de la cadena, y en pantalla completa se pasaba del refresco (versión 73)
             // con F8 enganchado, no: en la versión 72 (emulación en el hilo principal, en el refresco que le toca) presentaba en
             // los 240 refrescos; desde la 73, con el hilo aparte, se perdían (registros de la 75 y la 76)
-            bool wantThr = coreOnWorker() || (gSys != SYS_PC && (budget < 8.5 || (gThreaded ? gCoreMs > 0.35 * budget : gCoreMs > 0.55 * budget)));
+            bool wantThr = coreOnWorker() || (gSys != SYS_PC && gSys != SYS_VID && (budget < 8.5 || (gThreaded ? gCoreMs > 0.35 * budget : gCoreMs > 0.55 * budget)));
             // Con el hilo aparte, el que dibuja nunca espera a la emulación: si el cuadro todavía no está (un cuadro
             // del núcleo más largo que de costumbre, por ejemplo al abrir un menú), se presenta otra vez la imagen
             // anterior y se mira de nuevo en el refresco siguiente. Los cuadros que tocaban quedan pendientes.
@@ -733,7 +753,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR, int show) {
                 // avanza: la imagen queda quieta, sin parpadeo.
                 else if (gLoaded && gFW && !gEmuBusy && !gDeferJob && gPendingRuns == 0) {
                     static double tRe = 0;
-                    if (qpcMs() - tRe > 100.0) { tRe = qpcMs(); gPrevOk = false; processFrame(); }
+                    if (qpcMs() - tRe > 100.0) { tRe = qpcMs(); gPrevOk = false; gTailHold = true; processFrame(); gTailHold = false; }
                 }
             }
             static int owed = 0;

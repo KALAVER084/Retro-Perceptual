@@ -8,5 +8,5 @@ ${CROSS}windres res.rc -O coff -o res.o          # icono, manifiesto y los sombr
 ${CROSS}gcc -O2 -c miniz.c -o miniz.o
 ${CROSS}g++ -O2 -std=c++17 -municode -mwindows -I"$SDL2/include" -I"$SDL2/include/SDL2" main.cpp res.o miniz.o \
   -o "Retro Perceptual.exe" -static -L"$SDL2/lib" -lSDL2 -ld3d11 -ldxgi -lwinhttp -lbcrypt -ld3dcompiler -ldwmapi -lcomctl32 -lcomdlg32 \
-  -lwinmm -lole32 -loleaut32 -limm32 -lversion -lsetupapi -lgdi32 -luser32 -lshell32 -luuid -lcfgmgr32 -lpsapi
+  -lwinmm -lole32 -loleaut32 -limm32 -lversion -lsetupapi -lgdi32 -luser32 -lshell32 -luuid -lcfgmgr32 -lpsapi -lruntimeobject
 echo "listo: Retro Perceptual.exe"

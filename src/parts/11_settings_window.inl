@@ -3,7 +3,7 @@
 
 // ============================================================ ventana de ajustes
 static HWND gSet = nullptr;
-enum { ID_CABLE = 100, ID_TB = 200, ID_CRAWL = 300, ID_ASPECT = 301, ID_RESET = 302, ID_SYS = 303, ID_COMB = 304, ID_BEAM = 305, ID_SCALE = 306, ID_COLOR = 307, ID_ILACE = 308, ID_SVM = 309, ID_PRESET = 310, ID_GUN = 311, ID_EYE = 312, ID_DEC = 313, ID_ABL = 314, ID_SETUP = 315, ID_AHEAD = 316, ID_HALO = 317, ID_TVMODEL = 318, ID_SNES1 = 319, ID_PCMON = 320, ID_SVGA = 321, ID_GRILLE = 322, ID_KNOBRESET = 323, ID_KNOBSYS = 324, ID_HDR = 325 };
+enum { ID_CABLE = 100, ID_TB = 200, ID_CRAWL = 300, ID_ASPECT = 301, ID_RESET = 302, ID_SYS = 303, ID_COMB = 304, ID_BEAM = 305, ID_SCALE = 306, ID_COLOR = 307, ID_ILACE = 308, ID_SVM = 309, ID_PRESET = 310, ID_GUN = 311, ID_EYE = 312, ID_DEC = 313, ID_ABL = 314, ID_SETUP = 315, ID_AHEAD = 316, ID_HALO = 317, ID_TVMODEL = 318, ID_SNES1 = 319, ID_PCMON = 320, ID_SVGA = 321, ID_GRILLE = 322, ID_KNOBRESET = 323, ID_KNOBSYS = 324, ID_HDR = 325, ID_TAIL = 326 };
 struct Slider { const wchar_t* name; float* v; float lo, hi, step; const wchar_t* unit; HWND tb, lbl; };
 static Slider gSl[19] = {
     { L"Ancho de banda del brillo (en RGB, de cada canal)", &cfg.bwY, 2.0f, 10.0f, 0.1f, L"MHz" },
@@ -26,7 +26,7 @@ static Slider gSl[19] = {
     { L"Contraste de la tele (perilla; corriente del haz)", &gCon, 50.0f, 150.0f, 1.0f, L"%" },
     { L"Blanco en HDR (brillo del blanco de la imagen)", &gHdrWhite, 80.0f, 480.0f, 10.0f, L"nits" },
 };
-static HWND gBeamChk = nullptr, gScale = nullptr, gColor = nullptr, gIlace = nullptr, gSvm = nullptr, gGun = nullptr, gEye = nullptr, gDec = nullptr, gAbl = nullptr, gSetup = nullptr, gAhead = nullptr, gHalo = nullptr, gSnes1 = nullptr, gGrille = nullptr, gKnobReset = nullptr, gKnobSys = nullptr;
+static HWND gBeamChk = nullptr, gScale = nullptr, gColor = nullptr, gIlace = nullptr, gSvm = nullptr, gGun = nullptr, gEye = nullptr, gDec = nullptr, gAbl = nullptr, gSetup = nullptr, gAhead = nullptr, gHalo = nullptr, gTail = nullptr, gSnes1 = nullptr, gGrille = nullptr, gKnobReset = nullptr, gKnobSys = nullptr;
 static HWND gHdrChk = nullptr, gHdrLbl = nullptr;   // salida HDR (experimental, compilación 111)
 static HWND gTvSel = nullptr, gTvLbl = nullptr, gMonSel = nullptr, gSvgaSel = nullptr;
 // ¿Cambió el usuario a mano algo que el perfil de tele había fijado en esta consola?
@@ -83,9 +83,10 @@ static void syncSettings() {
     for (int i = 10; i < 14; i++) EnableWindow(gSl[i].tb, gView.on && (i >= 12 || !vga));   // con monitor de PC no hay sofá
     SendMessageW(gGun, CB_SETCURSEL, cfg.gun, 0);
     SendMessageW(gHalo, BM_SETCHECK, cfg.halo ? BST_CHECKED : BST_UNCHECKED, 0); EnableWindow(gHalo, tube);
+    SendMessageW(gTail, BM_SETCHECK, cfg.tail ? BST_CHECKED : BST_UNCHECKED, 0); EnableWindow(gTail, tube);
     SendMessageW(gGrille, BM_SETCHECK, gGrilleOn ? BST_CHECKED : BST_UNCHECKED, 0); EnableWindow(gGrille, tube && gSys != SYS_PC);
     SendMessageW(gSnes1, BM_SETCHECK, cfg.snes1 ? BST_CHECKED : BST_UNCHECKED, 0); EnableWindow(gSnes1, gSys == SYS_SNES);
-    SendMessageW(gAhead, CB_SETCURSEL, cfg.ahead, 0); EnableWindow(gAhead, !pc && gSys != SYS_N64 && gSys != SYS_PS2 && gSys != SYS_GC && gSys != SYS_DC && gSys != SYS_NAO);
+    SendMessageW(gAhead, CB_SETCURSEL, cfg.ahead, 0); EnableWindow(gAhead, !pc && gSys != SYS_N64 && gSys != SYS_PS2 && gSys != SYS_GC && gSys != SYS_DC && gSys != SYS_NAO && gSys != SYS_VID);
     SendMessageW(gSetup, BM_SETCHECK, cfg.setup ? BST_CHECKED : BST_UNCHECKED, 0); EnableWindow(gSetup, isTV(gSys));
     SendMessageW(gAbl, BM_SETCHECK, cfg.abl ? BST_CHECKED : BST_UNCHECKED, 0); EnableWindow(gAbl, tube);
     SendMessageW(gTvSel, CB_SETCURSEL, gTvModel, 0); EnableWindow(gTvSel, !pc); updateTvLabel();
@@ -208,6 +209,7 @@ static LRESULT CALLBACK setProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (LOWORD(w) == ID_HDR) { gHdrOn = SendMessageW(gHdrChk, BM_GETCHECK, 0, 0) == BST_CHECKED; gHdrRecheck = true; saveCfg(); syncSettings(); gDrawDirty = true; }
         if (LOWORD(w) == ID_EYE) { gView.on = SendMessageW(gEye, BM_GETCHECK, 0, 0) == BST_CHECKED; syncSettings(); saveCfg(); }
         if (LOWORD(w) == ID_HALO) { cfg.halo = SendMessageW(gHalo, BM_GETCHECK, 0, 0) == BST_CHECKED; saveCfg(); }
+        if (LOWORD(w) == ID_TAIL) { cfg.tail = SendMessageW(gTail, BM_GETCHECK, 0, 0) == BST_CHECKED; saveCfg(); }
         if (LOWORD(w) == ID_KNOBRESET) { gGameKnobs = false; saveKnobs(); gBri = cfg.bri; gCon = cfg.con; syncSettings(); }
         if (LOWORD(w) == ID_KNOBSYS) { cfg.bri = gBri; cfg.con = gCon; gGameKnobs = false; saveKnobs(); saveCfg(); syncSettings(); }
         if (LOWORD(w) == ID_GRILLE) { gGrilleOn = SendMessageW(gGrille, BM_GETCHECK, 0, 0) == BST_CHECKED; saveCfg(); gDrawDirty = true; }
@@ -300,7 +302,8 @@ static void showSettings() {
         for (auto t : { T(L"Norma NTSC (matriz de estudio)"), T(L"Tele japonesa (chip Sony CXA2025AS, eje de Japón: R-Y a 95°)"),
                         T(L"Tele americana (chip Sony CXA2025AS, eje de EE. UU.: R-Y a 112°)"),
                         T(L"Sanyo LA7610 (RCA de los 90): R-Y a 104° × 0.90"), T(L"Philips TDA837x/884x, matriz de EE. UU.: B-Y a −10°, R-Y a 100°"),
-                        T(L"Sanyo LA76814 (teles económicas desde 1999): R-Y a 105° × 0.90"), T(L"Panasonic AN5308NK: casi de norma (R-Y a 88°)") })
+                        T(L"Sanyo LA76814 (teles económicas desde 1999): R-Y a 105° × 0.90"), T(L"Panasonic AN5308NK: casi de norma (R-Y a 88°)"),
+                        T(L"Toshiba TB1253AN (JVC serie D, 2001): R-Y a 105° × 0.89") })
             SendMessageW(gDec, CB_ADDSTRING, 0, (LPARAM)t);
         y += 32;
         gSetup = mk(L"BUTTON", T(L"Tele americana con el negro en 7.5 IRE (las consolas sacaban 0: los grises muy oscuros se hunden)"), BS_AUTOCHECKBOX | WS_TABSTOP, 14, y, 400, 22, ID_SETUP); y += 28;
@@ -327,6 +330,7 @@ static void showSettings() {
         gSvm = mk(L"BUTTON", T(L"Modulación de velocidad del haz (SVM, teles de los 90): bordes más definidos"), BS_AUTOCHECKBOX | WS_TABSTOP, 14, y, 400, 22, ID_SVM); y += 28;
         mkSlider(15);
         gHalo = mk(L"BUTTON", T(L"Halación del vidrio (3.5 %: el negro junto a lo brillante no era del todo negro)"), BS_AUTOCHECKBOX | WS_TABSTOP, 14, y, 400, 22, ID_HALO); y += 28;
+        gTail = mk(L"BUTTON", T(L"Cola del fósforo (verde y azul: lo que se mueve deja una estela tenue sobre lo oscuro)"), BS_AUTOCHECKBOX | WS_TABSTOP, 14, y, 400, 22, ID_TAIL); y += 28;
         gGrille = mk(L"BUTTON", T(L"Rejilla de fósforo: la máscara de cada tubo (franjas en las Sony, ranuras en las demás; se apaga si no cabe)"), BS_AUTOCHECKBOX | WS_TABSTOP, 14, y, 400, 22, ID_GRILLE); y += 28;
         gSnes1 = mk(L"BUTTON", T(L"Super Nintendo de 1 chip (1CHIP, desde 1995): sin la estela del chip de video de la de 2 chips"), BS_AUTOCHECKBOX | WS_TABSTOP, 14, y, 400, 22, ID_SNES1); y += 28;
         gAbl = mk(L"BUTTON", T(L"Limitador de corriente (ABL): una pantalla casi toda clara se ve más apagada"), BS_AUTOCHECKBOX | WS_TABSTOP, 14, y, 400, 22, ID_ABL); y += 28;
@@ -343,6 +347,14 @@ static void showSettings() {
         for (auto t : { T(L"Sin adelanto (como la consola)"), T(L"1 cuadro (la mayoría de los juegos de NES, Mega Drive y PS1)"), T(L"2 cuadros (muchos juegos de Super Nintendo)") })
             SendMessageW(gAhead, CB_ADDSTRING, 0, (LPARAM)t);
         y += 34;
+        // compilación 122: si lo que falta no cabe en la altura de la pantalla, pasa a una tercera columna (si hay ancho)
+        int yMid = 0, cols = 2;
+        {   MONITORINFO mi{ sizeof(mi) }; GetMonitorInfoW(MonitorFromWindow(gWnd, MONITOR_DEFAULTTONEAREST), &mi);
+            int availH = MulDiv(mi.rcWork.bottom - mi.rcWork.top, 96, (int)dpi) - 50;   // menos la barra de título
+            int availW = MulDiv(mi.rcWork.right - mi.rcWork.left, 96, (int)dpi);
+            const int rest = 28 + 26 + 22 + 5 * 52 + 4 + 28 + 14 + 34;   // ojo, HDR, aviso, 5 deslizadores, botón (y textos en dos líneas)
+            if (y + rest > availH && X(430 * 3 + 10) + 20 <= availW) { yMid = y; xo = 860; y = 10; cols = 3; }
+        }
         gEye = mk(L"BUTTON", T(L"Experimental: desenfoque del ojo desde el sofá (apagado; suele verse más borroso que la tele)"), BS_AUTOCHECKBOX | WS_TABSTOP, 14, y, 400, 22, ID_EYE); y += 28;
         gHdrChk = mk(L"BUTTON", T(L"Experimental, sin probar en un monitor HDR real: salida HDR (solo con el HDR de Windows encendido; la rejilla se ve entera también en el blanco)"), BS_AUTOCHECKBOX | WS_TABSTOP, 14, y, 400, 22, ID_HDR); y += 26;
         gHdrLbl = mk(L"STATIC", T(L"Windows no tiene el HDR encendido en este monitor: sigue en SDR"), 0, 34, y, 380, 18, 0); y += 22;
@@ -360,7 +372,7 @@ static void showSettings() {
         }
         SelectObject(mdc, mOld); ReleaseDC(gSet, mdc);
         // tamaño justo para el contenido, y dentro del área visible del monitor
-        RECT r{ 0, 0, S(X(430 * 2 + 10)), S(std::max(y, yLeft) + 14) };
+        RECT r{ 0, 0, S(X(430 * cols + 10)), S(std::max({ y, yLeft, yMid }) + 14) };
         AdjustWindowRectEx(&r, WS_CAPTION | WS_SYSMENU, FALSE, WS_EX_TOOLWINDOW);
         int ww = r.right - r.left, wh = r.bottom - r.top;
         MONITORINFO mi{ sizeof(mi) }; GetMonitorInfoW(MonitorFromWindow(gWnd, MONITOR_DEFAULTTONEAREST), &mi);

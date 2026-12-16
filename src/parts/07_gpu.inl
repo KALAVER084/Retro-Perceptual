@@ -31,6 +31,27 @@ static ID3D11Texture2D* haloTex[2] = {}; static ID3D11ShaderResourceView* haloSR
 static ID3D11Buffer* cbH = nullptr;
 struct CBH { float k[640]; int32_t r, w, h; float p; };
 static const int HALO_W = 80, HALO_H = 60;
+// Cola larga del fósforo (csTail en 30_beam.hlsl): cuatro términos por color, en dos juegos de texturas que se
+// alternan (el estado anterior se lee y el nuevo se escribe). En pausa no avanza: se recalcula desde el mismo estado.
+static ID3D11ComputeShader* csTl = nullptr; static ID3D11Buffer* cbTl = nullptr;
+static ID3D11Texture2D* tlT[4] = {}; static ID3D11ShaderResourceView* tlS[4] = {}; static ID3D11UnorderedAccessView* tlU[4] = {};
+static int tlW = 0, tlH = 0, tlCur = 0; static unsigned tlN = 0, tlHh = 0; static bool gTailOn = false, gTailHold = false;
+struct CBTL { float ag[4], ab[4], dg[4], db[4]; float rst, p1, p2, p3; };
+// Amplitudes ajustadas a los datos de Sony (ver el sombreador); tiempos en ms
+static const float TL_TAU[4] = { 15, 60, 240, 800 };
+static const float TL_AG[4] = { 0.007433f, 0.003105f, 0.000077f, 0.001216f };
+static const float TL_AB[4] = { 0.008222f, 0.002132f, 0.000294f, 0.000470f };
+static bool tailTex() {
+    if (tlW == TW && tlH == TH && tlT[3]) return true;
+    for (int i = 0; i < 4; i++) {
+        if (tlU[i]) { tlU[i]->Release(); tlU[i] = nullptr; } if (tlS[i]) { tlS[i]->Release(); tlS[i] = nullptr; } if (tlT[i]) { tlT[i]->Release(); tlT[i] = nullptr; }
+        D3D11_TEXTURE2D_DESC t{}; t.Width = TW; t.Height = TH; t.MipLevels = 1; t.ArraySize = 1; t.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+        t.SampleDesc.Count = 1; t.Usage = D3D11_USAGE_DEFAULT; t.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+        if (FAILED(dev->CreateTexture2D(&t, nullptr, &tlT[i]))) { tlW = tlH = 0; return false; }
+        dev->CreateShaderResourceView(tlT[i], nullptr, &tlS[i]); dev->CreateUnorderedAccessView(tlT[i], nullptr, &tlU[i]);
+    }
+    tlW = TW; tlH = TH; tlN = 0; return true;
+}
 static const float HALO_AMT = 0.035f;   // halación medida: 3.5 % (límite IEC; un Sony de 21" midió 3.88 %)
 // Perfil del anillo: luz que sale con ángulo θ > θc (sen θc = 1/1.52) vuelve a la distancia ρ = 2·t·tan θ,
 // atenuada por el vidrio (transmisión T por pasada a lo grueso, el camino es 2t / cos θ). Por unidad de área:
@@ -214,7 +235,7 @@ static void makeRtv() {
 static bool gpuInit(HWND w) {
     D3D_FEATURE_LEVEL fl = D3D_FEATURE_LEVEL_11_0, got;
     InitializeCriticalSection(&gCtxCs);
-    if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, &fl, 1, D3D11_SDK_VERSION, &dev, &got, &ctx))) {
+    if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, &fl, 1, D3D11_SDK_VERSION, &dev, &got, &ctx))) {
         MessageBoxW(nullptr, T(L"Hace falta una tarjeta gráfica compatible con Direct3D 11."), APPNAME, MB_ICONERROR); return false;
     }
     {   // el contexto inmediato puede usarse desde los hilos de un núcleo (PS2): Direct3D serializa cada llamada
@@ -256,6 +277,8 @@ static bool gpuInit(HWND w) {
     if (!compile("csSeparate", "cs_5_0", &b)) return false; dev->CreateComputeShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &csSep); b->Release();
     if (!compile("csDecode", "cs_5_0", &b)) return false; dev->CreateComputeShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &csDec); b->Release();
     if (!compile("csBeam", "cs_5_0", &b)) return false; dev->CreateComputeShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &csBeam); b->Release();
+    if (!compile("csTail", "cs_5_0", &b)) return false; dev->CreateComputeShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &csTl); b->Release();
+    { D3D11_BUFFER_DESC bd{}; bd.ByteWidth = sizeof(CBTL); bd.Usage = D3D11_USAGE_DEFAULT; bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER; dev->CreateBuffer(&bd, nullptr, &cbTl); }
     if (!compile("csPreY", "cs_5_0", &b)) return false; dev->CreateComputeShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &csPre); b->Release();
     if (!compile("csRf", "cs_5_0", &b)) return false; dev->CreateComputeShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &csRfS); b->Release();
     if (!compile("csRfNoise", "cs_5_0", &b)) return false; dev->CreateComputeShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &csRfN); b->Release();
@@ -611,6 +634,11 @@ static void updateChain() {
             // Commodore 64 (VIC-II 6567, NTSC): reloj de puntos de 8.1818 MHz = 16/7 × subportadora, 520 puntos por línea =
             // 227.5 ciclos de color (fase invertida en cada línea) y 263 líneas: la fase avanza medio ciclo por cuadro
             pclk = Wn > 600 ? 8.0 / 7.0 : 16.0 / 7.0; lineCyc = 227.5; frameStep = 0.5; dispAspect = 0;
+        } else if (gSys == SYS_VID) {
+            // Ventana de Windows: como la salida de un reproductor de DVD, 704 muestras activas a 13.5 MHz (la frecuencia
+            // de muestreo de video estándar: 858 por línea = 227.5 ciclos de color, fase invertida en cada línea), 480i, 4:3
+            pclk = Wn * (13.5 / 704.0) / 3.579545; lineCyc = 227.5; frameStep = Hn > 300 ? 0.75 : 0.5;
+            dispAspect = 4.0 / 3.0;
         } else if (gSys == SYS_NAO) {
             // Naomi a 31 kHz: se toman los tiempos de VGA (640 puntos a 25.175 MHz, línea de 31.78 µs); supuesto. RGB.
             pclk = Wn * (25.175 / 640.0) / 3.579545; lineCyc = 227.5; frameStep = 0; dispAspect = 4.0 / 3.0;
@@ -873,7 +901,34 @@ static void processFrame() {
         dispatchPass(csSvm, 2, 0);
         ctx->CSSetShaderResources(5, 1, &tS[0]);
     }
-    dispatchPass(csBeam, 2, gCur);
+    bool tail = cfg.tail && gSpotTube && csTl && cbTl && tailTex();
+    if (!tail) { dispatchPass(csBeam, 2, gCur); gTailOn = false; }
+    else {
+        // haz a la textura 1 (libre desde la decodificación) y la cola la lleva a la del cuadro actual
+        dispatchPass(csBeam, 2, 1);
+        { ID3D11ShaderResourceView* n = nullptr; ctx->CSSetShaderResources(5, 1, &n); }
+        bool rst = !gTailOn || tlN != gP.N || tlHh != gP.H;
+        bool hold = gTailHold && !rst;
+        int in = hold ? 1 - tlCur : tlCur, out = hold ? tlCur : 1 - tlCur;
+        double fps = gAv.timing.fps > 1 ? gAv.timing.fps : 60.0;
+        CBTL c{}; for (int i = 0; i < 4; i++) {
+            float d = (float)exp(-1000.0 / fps / TL_TAU[i]);
+            c.ag[i] = TL_AG[i]; c.ab[i] = TL_AB[i]; c.dg[i] = d; c.db[i] = d;
+        }
+        c.rst = rst ? 1.0f : 0.0f;
+        ctx->UpdateSubresource(cbTl, 0, nullptr, &c, 0, 0); ctx->CSSetConstantBuffers(8, 1, &cbTl);
+        ID3D11ShaderResourceView* srvs[2] = { tlS[in * 2], tlS[in * 2 + 1] };
+        ID3D11UnorderedAccessView* uavs[2] = { tlU[out * 2], tlU[out * 2 + 1] };
+        ctx->CSSetShader(csTl, nullptr, 0);
+        ctx->CSSetShaderResources(1, 1, &tS[1]); ctx->CSSetShaderResources(13, 2, srvs);
+        ctx->CSSetUnorderedAccessViews(0, 1, &tU[gCur], nullptr); ctx->CSSetUnorderedAccessViews(3, 2, uavs, nullptr);
+        ctx->Dispatch((gP.N + 63) / 64, gP.H, 1);
+        ID3D11ShaderResourceView* nS[2] = {}; ID3D11UnorderedAccessView* nU[2] = {};
+        ctx->CSSetShaderResources(1, 1, nS); ctx->CSSetShaderResources(13, 2, nS);
+        ctx->CSSetUnorderedAccessViews(0, 1, nU, nullptr); ctx->CSSetUnorderedAccessViews(3, 2, nU, nullptr);
+        cqStamp("cola del fósforo");
+        tlCur = out; tlN = gP.N; tlHh = gP.H; gTailOn = true;
+    }
     { ID3D11ShaderResourceView* n = nullptr; ctx->CSSetShaderResources(5, 1, &n); }
     if (cfg.abl && gSpotTube && ablUAV && gP.H <= 4096) {
         // limitador de corriente: luz media del cuadro ya dibujado, y la ganancia filtrada en el tiempo
@@ -1385,7 +1440,7 @@ static void drawReal() {
         // obturador de la cámara a esa velocidad); la ganancia solo amplifica para ver la cola, y se avisa en pantalla
         { double hz = gDispHz; if (hz < 30) hz = 60; f.sm3[0] = (float)std::max(0.01, gSmSpeed / hz); f.sm3[1] = (float)(ldexp(1.0, gSmExp) * smAutoGain()); }
     }
-    f.beamK = (float)gBeamK; f.beamSub = (float)gBeamSub; f.beamBack = (float)gBeamBack; grilleParams(f, tubeH, lu);
+    f.beamK = (float)gBeamK; f.beamSub = (float)gBeamSub; f.beamBack = (float)gBeamBack; grilleParams(f, tubeH, lu); f.gr2[1] = lu ? 1.0f : 0.0f;   // lupa: rejilla entera (ver grilleMask)
     f.gainB = cfg.gain; f.prevOk = gPrevOk ? 1.0f : 0.0f; f.dimB = gBeamDim; f.ssF = (float)(gP.ssX > 1 ? gP.ssX : 1);
     tubeColorMatrix(cfg.color, f.cm); f.ovs = isTV(gSys) || (gSys == SYS_PC && gPcMon == 2) ? cfg.overscan : 0.0f; f.nesF = gSys == SYS_NES ? 1.0f : 0.0f;
     // desenfoque del ojo (solo con tubo de tele y sin píxeles crudos)

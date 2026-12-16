@@ -36,6 +36,7 @@ static void unloadSecond() {
 static void ensureSecond() {
     if (gSecondTried) return;
     gSecondTried = true;
+    if (core.sys == SYS_VID) return;   // la captura de ventana no tiene estado: sin adelanto
     std::wstring dir = gDataDir + L"\\segunda"; SHCreateDirectoryExW(nullptr, (dir + L"\\partidas").c_str(), nullptr);
     std::wstring src = gExeDir + L"\\" + coreDll(core.sys), dst = dir + L"\\" + coreDll(core.sys);
     CopyFileW(src.c_str(), dst.c_str(), FALSE);
@@ -561,6 +562,33 @@ static bool loadGameImpl(const std::wstring& path) {
     if (n && d && readFile(sramPath(), sram) && !sram.empty()) { memcpy(d, sram.data(), sram.size() < n ? sram.size() : n); logf("Partida cargada\n"); }
     if (n && d) gLastSram.assign((uint8_t*)d, (uint8_t*)d + n);
     logf("Juego: %s  [%ls]  (%.4f cuadros/s, sonido %.1f Hz)\n", u8.c_str(), CORES[sys].name, gAv.timing.fps, gAv.timing.sample_rate);
+    syncSettings(); updateMenu(); setTitle();
+    return true;
+}
+// Ventana de Windows por la tele (compilación 120): la captura entra como un sistema más (ver 07b_capture)
+static bool startCapture(HWND h, const std::wstring& title) {
+    if (gCoreHung) { MessageBoxW(gWnd, T(L"El núcleo anterior quedó colgado. Cierra el programa y vuelve a abrirlo."), APPNAME, MB_ICONWARNING); return false; }
+    emuSync();
+    unloadGame();
+    if (!loadCore(SYS_VID)) return false;
+    switchSys(SYS_VID);
+    gCapHwnd = h; gCapTitle = title;
+    gHwCore = false; gHwFrame = false; gHwSetTex = nullptr; gHw = {};
+    gFmt = RETRO_PIXEL_FORMAT_XRGB8888;
+    gRomData.clear(); gRomPath.clear();
+    // nombre para las capturas F12 y las grabaciones: el título, sin caracteres que no valen en un archivo
+    gRomBase = title.substr(0, 60);
+    for (auto& c : gRomBase) if (wcschr(L"\\/:*?\"<>|", c) || c < 32) c = L'_';
+    while (!gRomBase.empty() && (gRomBase.back() == L' ' || gRomBase.back() == L'.')) gRomBase.pop_back();
+    if (gRomBase.empty()) gRomBase = L"Ventana";
+    gShutdownReq = false; gRot = 0;
+    if (!core.load_game(nullptr)) {
+        MessageBoxW(gWnd, T(L"No se pudo capturar esa ventana. Hace falta Windows 10 (versión 1903) o posterior; los detalles quedan en registro.txt."), APPNAME, MB_ICONERROR);
+        return false;
+    }
+    core.get_system_av_info(&gAv);
+    gLoaded = true; gFrameCount = 0; loadKnobs();
+    logf("Juego: ventana \"%s\"  [%ls]  (%.4f cuadros/s, sonido %.1f Hz)\n", toUtf8(title).c_str(), CORES[SYS_VID].name, gAv.timing.fps, gAv.timing.sample_rate);
     syncSettings(); updateMenu(); setTitle();
     return true;
 }
