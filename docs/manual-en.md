@@ -1,8 +1,8 @@
 # Retro Perceptual: user manual
 
-Version 1.0.0-beta.1 · December 2026 · [En español](manual.md)
+Version 1.0.0-beta.2 · December 2026 · [En español](manual.md)
 
-How to use Retro Perceptual (version 1.0.0-beta.1): opening games, controls and shortcuts, choosing the TV, and the slow motion, pause, magnifier and recording tools. How it works inside is in the [technical document](technical.md).
+How to use Retro Perceptual (version 1.0.0-beta.2): opening games, controls and shortcuts, choosing the TV, and the slow motion, pause, magnifier and recording tools. How it works inside is in the [technical document](technical.md).
 
 ## Getting started
 

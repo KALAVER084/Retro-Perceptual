@@ -1,10 +1,10 @@
 # Retro Perceptual: documento técnico
 
-Versión 1.0.0-beta.1 · diciembre de 2026 · [English](technical.md)
+Versión 1.0.0-beta.2 · diciembre de 2026 · [English](technical.md)
 
 ## Resumen y cadena de procesamiento
 
-Retro Perceptual (versión 1.0.0-beta.1) reproduce la cadena física que formaba la imagen en un televisor o monitor CRT: genera la señal eléctrica de cada consola, la pasa por el cable y por los circuitos del televisor y la dibuja con un haz de electrones medido. Cada etapa tiene una ecuación, una fuente o un supuesto declarado. Las versiones que cita el texto («desde la versión 52») son números de compilación; la 1.0.0-beta.1 es la compilación 115.
+Retro Perceptual (versión 1.0.0-beta.2) reproduce la cadena física que formaba la imagen en un televisor o monitor CRT: genera la señal eléctrica de cada consola, la pasa por el cable y por los circuitos del televisor y la dibuja con un haz de electrones medido. Cada etapa tiene una ecuación, una fuente o un supuesto declarado. Las versiones que cita el texto («desde la versión 52») son números de compilación; la 1.0.0-beta.1 es la compilación 115 y la 1.0.0-beta.2, la 117.
 
 El procesamiento ocurre por píxel nativo de la consola, en muestras de señal, y solo al final se lleva a los píxeles del monitor. Las etapas, en orden:
 

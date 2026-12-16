@@ -133,6 +133,12 @@ static bool RETRO_CALLCONV envCb(unsigned cmd, void* data) {
         if (!strcmp(v->key, "picodrive_input1") || !strcmp(v->key, "picodrive_input2")) { v->value = "6 button pad"; return true; }
         if (!strcmp(v->key, "dosbox_pure_aspect_correction")) { v->value = "false"; return true; }
         if (!strcmp(v->key, "dosbox_pure_force60fps")) { v->value = "false"; return true; }
+        // DOS (compilación 116): con la velocidad automática, DOSBox Pure corre "lo más rápido posible" en los juegos
+        // exigentes (DOOM) y por defecto se queda con el 100 % de cada cuadro (5 a 17 ms a 70 Hz). DOS se emula en el
+        // hilo de la ventana (su teclado y su ratón entran por ahí), así que la presentación se quedaba sin tiempo:
+        // 50 a 100 presentaciones por segundo y tirones de 50 a 65 ms (registro de la 115 con DOOM II). Con el 60 %
+        // queda tiempo para la cadena y la pantalla; la CPU emulada sigue siendo muchas veces más rápida que la de 1994.
+        if (!strcmp(v->key, "dosbox_pure_cycle_limit")) { v->value = "0.6"; return true; }
         // Con el monitor CGA por compuesto, DOSBox emula la tarjeta CGA y entrega los píxeles crudos:
         // la señal compuesta la generamos nosotros (su propio compuesto queda apagado)
         if (!strcmp(v->key, "dosbox_pure_machine")) { v->value = pcMachine(gPcMon); return true; }

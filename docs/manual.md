@@ -1,8 +1,8 @@
 # Retro Perceptual: manual de uso
 
-Versión 1.0.0-beta.1 · diciembre de 2026 · [English](manual-en.md)
+Versión 1.0.0-beta.2 · diciembre de 2026 · [English](manual-en.md)
 
-Cómo usar Retro Perceptual (versión 1.0.0-beta.1): abrir juegos, controles y atajos, elegir la tele, y las herramientas de cámara lenta, pausa, lupa y grabación. Cómo funciona por dentro está en el [documento técnico](tecnico.md).
+Cómo usar Retro Perceptual (versión 1.0.0-beta.2): abrir juegos, controles y atajos, elegir la tele, y las herramientas de cámara lenta, pausa, lupa y grabación. Cómo funciona por dentro está en el [documento técnico](tecnico.md).
 
 ## Primeros pasos
 
