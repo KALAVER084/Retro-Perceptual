@@ -1,0 +1,272 @@
+# Retro Perceptual
+
+A standalone Windows emulator frontend (libretro) that reproduces the physical chain that formed the image on a CRT
+television or monitor: from the console's electrical signal, through the cable and the TV's circuits, to a measured
+electron beam drawing on phosphor through the tube's mask.
+
+Every stage is grounded in equations, datasheets, patents or explicitly documented assumptions.
+
+**Current release: 1.0.0-beta.1** (first public beta). Saturn, GameCube and both video recorders are the least tested
+parts; reports are very welcome.
+
+![Super Metroid on a Sony Trinitron over composite](docs/images/metroid-compuesto.jpg)
+*Super Metroid (Super Nintendo) over composite on a Sony Trinitron, full screen. Screenshots are the program's own
+F12 captures, untouched.*
+
+[![Demo video: cables, magnifier and beam slow motion](https://img.youtube.com/vi/SBQ7uXjLWcc/hqdefault.jpg)](https://www.youtube.com/watch?v=SBQ7uXjLWcc)
+*Demo video on YouTube: cables, magnifier and beam slow motion.*
+
+### The same picture through every cable
+
+![Raw pixels, RGB, S-Video, composite and RF at 45, 35, 29 and 25 dB](docs/images/cables-metroid.png)
+*The same paused frame, 1:1 crops: raw game pixels (F2), RGB, S-Video, composite, and RF from a clean (45 dB) to a
+weak (25 dB) signal. Composite brings dot crawl and color fringes; RF adds snow. Ctrl+K steps through the cables.*
+
+![Ocarina of Time through every cable](docs/images/cables-zelda.png)
+*The same comparison on the Nintendo 64: The Legend of Zelda: Ocarina of Time, title screen.*
+
+<details>
+<summary>Full-screen captures for every cable (both games, 2089–2133 × 1600)</summary>
+
+- **Super Metroid:** [raw pixels (F2)](docs/images/completas/metroid-pixeles.png) · [RGB](docs/images/completas/metroid-rgb.jpg) · [S-Video](docs/images/completas/metroid-svideo.jpg) · [Composite](docs/images/completas/metroid-compuesto.jpg) · [RF 45 dB](docs/images/completas/metroid-rf45.jpg) · [RF 35 dB](docs/images/completas/metroid-rf35.jpg) · [RF 29 dB](docs/images/completas/metroid-rf29.jpg) · [RF 25 dB](docs/images/completas/metroid-rf25.jpg)
+- **Ocarina of Time:** [raw pixels (F2)](docs/images/completas/zelda-pixeles.png) · [RGB](docs/images/completas/zelda-rgb.jpg) · [S-Video](docs/images/completas/zelda-svideo.jpg) · [Composite](docs/images/completas/zelda-compuesto.jpg) · [RF 45 dB](docs/images/completas/zelda-rf45.jpg) · [RF 35 dB](docs/images/completas/zelda-rf35.jpg) · [RF 29 dB](docs/images/completas/zelda-rf29.jpg) · [RF 25 dB](docs/images/completas/zelda-rf25.jpg)
+
+The JPEGs are saved at quality 90 from the program's PNG captures; the raw-pixel ones are the original PNGs.
+</details>
+
+### Up close: the magnifier
+
+![Magnifier at 2x: raw pixels, RGB, composite and RF 25 dB](docs/images/lupa-metroid.png)
+*Magnifier (Ctrl+L) at 2×, same spot: raw pixels, RGB, composite and RF at 25 dB. The magnifier redraws the tube
+at its zoom, so the phosphor stripes and the beam's line profile are real, not enlarged screen pixels.*
+
+![Zelda: Ocarina of Time under the magnifier](docs/images/lupa-zelda.png)
+*The Legend of Zelda: Ocarina of Time (Nintendo 64) under the magnifier at 2×: Trinitron stripes and scanlines.*
+
+### Beam slow motion
+
+![Super Metroid frame half drawn by the beam](docs/images/camara-lenta-metroid.jpg)
+*Beam slow motion (Ctrl+M): the frame is redrawn dot by dot with the console's real line timings. The beam is about
+halfway down; above it, the picture shown dimmed is the visual aid (G), not phosphor light.*
+
+![The beam spot and its phosphor trail under the magnifier](docs/images/haz-lupa-metroid.png)
+*The same, under the magnifier at 4×: the spot, and the trail it leaves as each P22 phosphor decays at its own rate
+(blue in a microsecond, green in tens, red last).*
+
+![Zelda over S-Video](docs/images/zelda-svideo.jpg)
+*Ocarina of Time over S-Video, on the same Sony Trinitron.*
+
+---
+
+## What it simulates
+
+| Stage | What is modeled |
+| --- | --- |
+| **Console signal** | Each console's real timing and video encoder: NTSC subcarrier phase per line, the 2-chip Super Nintendo's slow edges, the NES 2C02 square-wave signal with nesdev's measured voltages, the Mega Drive / Saturn / PlayStation luma traps, the CGA artifact colors. |
+| **Cable** | Composite, S-Video, RGB and RF (with the modulator's channel band and snow at a chosen signal level). |
+| **TV circuits** | Notch filter or 2- and 3-line comb filters, chroma bandwidth, the color decoder of each TV's actual chip (demodulation axes from datasheets), sharpness peaking, black level, tint, brightness and contrast knobs. |
+| **Tube** | Phosphor colors and white point, tube gamma, a Gaussian beam spot of measured size that grows with beam current, scan velocity modulation, glass halation and the beam current limiter (ABL). Scanlines are not drawn: they come out of the spot's height. |
+| **Phosphor mask** | Each tube's own mask: aperture-grille stripes on Sony Trinitrons, staggered slots on the others, with each tube's pitch and the black matrix between stripes. In bright areas the mask's contrast rolls off so average brightness is preserved on an SDR screen. |
+| **Time** | Real field timing, 480i field by field, an experimental rolling beam scan (F8), and a beam slow-motion mode that rescans the frame point by point with each console's line timing and each phosphor's measured decay. |
+
+The full derivation, with equations, measurements, sources and every assumption, is in the
+[technical document](docs/technical.md) ([en español](docs/tecnico.md)). How to use every function, with all the
+shortcuts, is in the [user manual](docs/manual-en.md) ([en español](docs/manual.md)).
+
+## Features
+
+- **Consoles:** NES, Super Nintendo, Mega Drive / Genesis, Master System, Sega 32X, PlayStation, Nintendo 64,
+  PlayStation 2, Sega Saturn, GameCube, Dreamcast, Atari 2600, PC Engine / TurboGrafx-16, Commodore 64, arcade
+  (FinalBurn Neo; Naomi and Atomiswave via Flycast) and DOS (DOSBox Pure). The cores are bundled in the release.
+- **TV profiles**, each built from data on its chip, separator and tube:
+  Sony Trinitron KV-27S22 (default) and KV-27S25, Sony WEGA KV-27FS, Panasonic CT-27SF35, RCA F27676BC,
+  Philips-Magnavox TP2784, Sony PVM-14M2U / PVM-20M2U / PVM-20M4U and BVM-20F1U.
+- **Arcade monitors:** a 19" Wells-Gardner K7000 (15 kHz) and a 29" Nanao (31 kHz, Naomi).
+- **PC monitors for DOS:** IBM 5153 (CGA), IBM 5154 (EGA), IBM 8513 (VGA), NEC MultiSync 3D, Sony Multiscan 15sf,
+  and a TV over composite for CGA artifact colors.
+- **Phosphor grille** per tube, sized from the tube's real pitch. It turns itself off when the mask is too fine for
+  your screen (under 2.5 pixels per triad) instead of producing moiré.
+- **TV brightness and contrast knobs** per system and per game, adjustable while playing (Ctrl+arrows).
+- **Beam slow motion** (Ctrl+M) with automatic exposure, like a high-speed camera pointed at the tube.
+- **Pause and frame advance** (Ctrl+P, Ctrl+period) with the full TV simulation still on screen.
+- **Magnifier** (Ctrl+L): redraws the tube under the mouse 2 to 16 times larger (it does not just blow up screen
+  pixels), so the phosphor mask, the beam spot and color bleed show even on fine-mask sets. With it on, F12 also saves
+  the magnifier square.
+- **HDR output (experimental, untested)**: off by default (F3). With Windows HDR on, the picture's white sits at the
+  nits you choose and the extra light is used for the full grille on white and a beam scan without dimming. Nobody
+  has seen it work yet: reports from HDR monitor owners are wanted.
+- **Video recording**: record the game's output and export it later through the TV chain at up to 4K (the same
+  gameplay can be exported again with another TV), or record exactly what you see, slow motion included. Uses
+  ffmpeg, which the program finds or offers to download.
+- Save states (10 slots per game), auto-resume, multi-disc games, run-ahead, up to two controllers
+  (Xbox, PlayStation, Switch Pro).
+
+## Requirements
+
+**Needed:** Windows 10 or 11 (64-bit) and a graphics card with Direct3D 11 (shader model 5.0).
+
+**Tested on** (the only machine it has run on so far):
+
+| Part | Model |
+| --- | --- |
+| Computer | Acer Predator Helios 16 (laptop) |
+| Graphics | NVIDIA GeForce RTX 4080 Laptop GPU |
+| Screen | 16" IPS, 2560 × 1600, 240 Hz |
+| Controller | Sony DualSense |
+
+Measured there, fullscreen at 2560 × 1600 with Donkey Kong Country 2 (Super Nintendo): the TV simulation takes
+1.0 to 3.3 ms per frame on the graphics card and the core 1.2 to 1.6 ms on the processor, out of the 16.7 ms a
+frame lasts at 60 Hz; no refreshes were lost at 240 Hz.
+
+**Estimated for other machines (not tested):**
+
+- The graphics card matters most, and the cost grows with the screen's resolution: 1080p takes about half of
+  2560 × 1600. A smaller window is the way to lighten it.
+- A mid-range dedicated card from a few years ago (GTX 1060, RX 580 class) is roughly 4 to 5 times slower than the
+  tested one: it should be fine at 1080p and may be tight above it.
+- Integrated graphics (Intel UHD or Iris Xe, laptop Radeon) are roughly 10 to 30 times slower: expect to play in a
+  window or at 1080p at best.
+- The processor matters by console: 8- and 16-bit consoles and the PlayStation barely use it; PlayStation 2,
+  GameCube and Nintendo 64 (with the exact Angrylion renderer) need a modern processor with 4 or more cores,
+  because of the emulators themselves, not the TV simulation.
+
+**Other needs:**
+
+- For the phosphor grille: a high-resolution screen. At 2560 × 1600 a 27" TV's grille fits at about 3 pixels per
+  triad; professional monitors' finer masks need a 4K screen.
+- For the beam scan (F8, experimental): a monitor at 120 Hz or more, fullscreen, with a fixed refresh rate.
+- To make videos: ffmpeg (the program finds it or offers to download it).
+
+**Help fill this in:** if you try it, send your `registro.txt` (in `%APPDATA%\RetroPerceptual`) with your graphics
+card and screen. It records the TV simulation's time per frame ("cadena en la tarjeta por cuadro") and lost
+refreshes, which is enough to turn these estimates into real requirements.
+
+## Getting started
+
+1. Download the latest release and unzip the whole folder (the program and the core `.dll` files stay together).
+2. Open `Retro Perceptual.exe` and drag a game onto the window, or use **File > Open game**.
+3. Press **F3** for picture settings and pick a TV under **TV (make and model)**.
+
+You supply the games. Some systems need BIOS files from a console you own (PlayStation 2, Saturn, Naomi, Neo Geo,
+PC Engine CD); they are not included, and the program tells you which file it needs and where to put it. GameCube
+needs no BIOS. Saturn and GameCube are the newest systems and the least tested so far.
+
+The interface is in English by default; Spanish is under **Language / Idioma**. `README.txt` (English) and
+`LEEME.txt` (Spanish) in the release cover every setting and the full version history.
+
+### Keys
+
+| Key | Action |
+| --- | --- |
+| F3 | Picture settings |
+| F2 | Compare with raw pixels |
+| Ctrl+Up / Down, Ctrl+Left / Right | TV brightness / contrast (saved for the game) |
+| Ctrl+M | Beam slow motion |
+| Ctrl+P (or Pause), Ctrl+period | Pause, advance one frame |
+| Ctrl+L, mouse wheel | Magnifier on/off, zoom |
+| Ctrl+K, Ctrl+Shift+K | Next / previous cable (RGB, S-Video, composite, RF from 45 to 25 dB) |
+| Ctrl+F12 | Record the game, to export later at any size and with any TV |
+| Ctrl+Shift+F12 | Record what you see on screen (slow motion and magnifier included) |
+| F8 | Beam scan on/off (experimental) |
+| F5 / F7, F9 | Save / load state, change slot |
+| F12 | Screenshot |
+| F11 or Alt+Enter | Fullscreen |
+
+In DOS the whole keyboard belongs to the game, so shortcuts take Ctrl+Alt in front.
+
+## Accuracy: what is measured and what is assumed
+
+Most numbers come from datasheets, service manuals, patents and published measurements; where no data exists the
+value is a stated assumption. The weakest points today:
+
+- The RGB-input bandwidth of consumer TVs (4.2 MHz assumed).
+- The mask pitch of consumer tubes (Sony did not publish it for its 27" consumer Trinitrons; 0.70–0.80 mm assumed
+  from related tubes) and the slot and bridge lengths of slot masks (typical values from tube makers' patents).
+- The strength of scan velocity modulation and the beam current limiter's time constant.
+
+Comparisons against photos of real TVs (a Sony KV-27S22 over RGB, a WEGA KV-27FS210) are in the technical document.
+
+## Known limitations
+
+- NTSC only (no PAL).
+- No component (YPbPr) input; RGB is the closest.
+- The beam scan (F8) is experimental: Windows sometimes skips a refresh and a band of the picture flickers. It is
+  reliable only fullscreen with a fixed refresh rate.
+- A monitor cannot drive a phosphor stripe as bright as a tube did. To keep brightness and detail, the grille fades
+  in bright areas and disappears on pure white, where a real tube still showed it. Showing it there needs HDR: there
+  is an **experimental HDR output, off by default and untested on a real HDR monitor** (see below).
+- The beam spot is modeled at the center of the screen only; geometry, convergence and edge focus are left out on
+  purpose.
+
+## Why these systems and TVs
+
+The cores were chosen for nostalgia or to test different video signals; the TV and monitor profiles are the best or
+best-known models of each kind. Many systems and sets are missing, and adding them is one of the best ways to
+contribute: see [CONTRIBUTING.md](CONTRIBUTING.md) for the data each one needs.
+
+## Related projects
+
+No single piece here is new. What is specific to Retro Perceptual is the whole chain, with data for each console and
+each TV, inside one program, plus the beam slow motion.
+
+- [crt-beans](https://forums.libretro.com/t/crt-beans-feedback-and-updates/44500): a RetroArch shader that also scans
+  a brightness-dependent spot and preserves brightness under its masks.
+- [Blur Busters CRT beam simulator](https://github.com/blurbusters/crt-beam-simulator): the algorithm behind the F8
+  beam scan, used under its MIT license.
+- [nesdev](https://www.nesdev.org/): the NES signal and its reference decoder.
+
+## Building from source
+
+The program is C++17 built with MinGW-w64, cross-compiled from Linux or built on Windows with MSYS2. It needs SDL 2
+(static; built and tested with 2.32.10). miniz is included.
+
+```
+src/
+  main.cpp        joins the files in parts/ in order (one compilation unit)
+  parts/          i18n, settings, libretro host, hardware render, audio, input, GPU chain,
+                  games, emulation thread, folders, settings window, controllers window, main window
+  shaders/        HLSL: common, signal, decode, beam, presentation (packed into the exe by res.rc)
+  build.sh        build script
+```
+
+```sh
+cd src
+SDL2=/path/to/sdl2 ./build.sh
+```
+
+The libretro cores are built separately from their own repositories and placed next to the executable.
+[docs/cores.md](docs/cores.md) lists the exact commit of each one, how it was built, and the four small local
+changes, published in [patches/](patches).
+
+## License
+
+Retro Perceptual's own source code is released under the [MIT License](LICENSE).
+
+The release package also bundles third-party libretro cores and libraries under their own licenses. Several of them
+are **non-commercial** (Snes9x, Genesis Plus GX, FinalBurn Neo, PicoDrive), so the release package may not be sold,
+whatever the license of this program's code.
+
+| Component | License | Source |
+| --- | --- | --- |
+| Snes9x (Super Nintendo) | Non-commercial | [libretro/snes9x](https://github.com/libretro/snes9x) |
+| Genesis Plus GX (Mega Drive, Master System) | Non-commercial | [libretro/Genesis-Plus-GX](https://github.com/libretro/Genesis-Plus-GX) |
+| FinalBurn Neo (arcade) | Non-commercial (no sale, no donations, no games) | [libretro/FBNeo](https://github.com/libretro/FBNeo) |
+| PicoDrive (Sega 32X) | Non-commercial | [libretro/picodrive](https://github.com/libretro/picodrive) |
+| DOSBox Pure (DOS) | GPL 2 or later | [libretro/dosbox-pure](https://github.com/libretro/dosbox-pure) |
+| Beetle PSX (PlayStation) | GPL 2 | [libretro/beetle-psx-libretro](https://github.com/libretro/beetle-psx-libretro) |
+| Mupen64Plus-Next (Nintendo 64) | GPL 2 | [libretro/mupen64plus-libretro-nx](https://github.com/libretro/mupen64plus-libretro-nx) |
+| ParaLLEl-N64 (Nintendo 64) | GPL 2 | [libretro/parallel-n64](https://github.com/libretro/parallel-n64) |
+| LRPS2 (PlayStation 2) | GPL 3 | [libretro/ps2](https://github.com/libretro/ps2) |
+| FCEUmm (NES) | GPL 2 | [libretro/libretro-fceumm](https://github.com/libretro/libretro-fceumm) |
+| Flycast (Dreamcast, Naomi, Atomiswave) | GPL 2 | [flyinghead/flycast](https://github.com/flyinghead/flycast) |
+| Stella (Atari 2600) | GPL 2 | [stella-emu/stella](https://github.com/stella-emu/stella) |
+| Beetle Saturn (Sega Saturn) | GPL 2 | [libretro/beetle-saturn-libretro](https://github.com/libretro/beetle-saturn-libretro) |
+| Dolphin (GameCube) | GPL 2 or later | [libretro/dolphin](https://github.com/libretro/dolphin) |
+| Beetle PCE Fast (PC Engine) | GPL 2 | [libretro/beetle-pce-fast-libretro](https://github.com/libretro/beetle-pce-fast-libretro) |
+| VICE (Commodore 64) | GPL 2 | [libretro/vice-libretro](https://github.com/libretro/vice-libretro) |
+| SDL 2 | zlib | [libsdl-org/SDL](https://github.com/libsdl-org/SDL) |
+| miniz | MIT | [richgel999/miniz](https://github.com/richgel999/miniz) |
+| Blur Busters CRT Beam Simulator | MIT | [blurbusters/crt-beam-simulator](https://github.com/blurbusters/crt-beam-simulator) |
+| libretro.h | MIT | [libretro/RetroArch](https://github.com/libretro/RetroArch) |
+
+Each license text ships in the release as `LICENCIA-*.txt`.

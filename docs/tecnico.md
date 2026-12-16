@@ -1,0 +1,704 @@
+# Retro Perceptual: documento técnico
+
+Versión 1.0.0-beta.1 · diciembre de 2026 · [English](technical.md)
+
+## Resumen y cadena de procesamiento
+
+Retro Perceptual (versión 1.0.0-beta.1) reproduce la cadena física que formaba la imagen en un televisor o monitor CRT: genera la señal eléctrica de cada consola, la pasa por el cable y por los circuitos del televisor y la dibuja con un haz de electrones medido. Cada etapa tiene una ecuación, una fuente o un supuesto declarado. Las versiones que cita el texto («desde la versión 52») son números de compilación; la 1.0.0-beta.1 es la compilación 115.
+
+El procesamiento ocurre por píxel nativo de la consola, en muestras de señal, y solo al final se lleva a los píxeles del monitor. Las etapas, en orden:
+
+1. **Consola:** cada píxel se convierte en señal con el reloj de píxel y la fase de color reales de esa consola (compuesto), o en Y/C (S-Video) o RGB.
+2. **Cable y separador:** la tele separa brillo y color con filtro de muesca o filtro peine.
+3. **Decodificador:** filtros de brillo y color, corrección de apertura (realce), demodulación con los ejes del chip de la tele, nivel de negro, curva del tubo (gamma).
+4. **Haz:** punto gaussiano de tamaño medido que crece con la corriente, modulación de velocidad (SVM), líneas de barrido que salen del alto del punto.
+5. **Tubo:** fósforos y blanco del tubo, halación del vidrio, limitador de corriente.
+6. **Tiempo:** campo a campo en 480i, barrido del haz opcional, retraso mínimo y adelanto de cuadros.
+
+Cada etapa toma la salida de la anterior.
+
+Unidades usadas en todo el documento: fsc = 3.579545 MHz (subportadora NTSC); "línea" = separación entre líneas de un campo de 240 líneas; L = luz lineal con el blanco = 1.
+
+## Señal de cada consola
+
+Cada consola se modela con su reloj de píxel y con cuántos ciclos de subportadora caben en una línea y en un cuadro; de eso sale la fase del color en cada muestra, y de la fase salen el dot crawl y los bordes de color.
+
+**Fase de la subportadora** en la muestra k de la línea ℓ, con spc = muestras por ciclo de color, s = avance por línea (parte fraccionaria de los ciclos por línea) y φ = fase del cuadro:
+
+```latex
+\phi(k,\ell) = 2\pi\left(\frac{k}{\mathrm{spc}} + \ell\, s + \varphi_{\text{cuadro}}\right)
+```
+
+**Codificación compuesta** (consolas con RGB interno), con la matriz de la norma:
+
+```latex
+Y = 0.299R + 0.587G + 0.114B,\quad U = 0.492(B-Y),\quad V = 0.877(R-Y)\\
+S = Y + U\sin\phi + V\cos\phi
+```
+
+Se usan 8 muestras por píxel nativo (4 o 2 en modos anchos); en 480i cada fila pertenece a su campo.
+
+| Consola | Reloj de píxel | Ciclos por línea → avance s | Fase por cuadro | Fuente o supuesto |
+| --- | --- | --- | --- | --- |
+| Super Nintendo | 1.5 fsc (3.0 en alta resolución) | 1364/6 = 227.33 → 1/3 | alterna 0 y 1/3 (línea corta cada 2 cuadros) | Temporización del PPU (4 ciclos maestros menos en la línea 240) |
+| NES | 1.5 fsc (8 pasos de reloj de color por píxel, 12 por ciclo) | 341 puntos = 227⅓ → 1/3 | alterna 0 y 2/3 | [nesdev: NTSC video](https://www.nesdev.org/wiki/NTSC_video) |
+| Mega Drive / Master System | 1.875 fsc (modo de 320) o 1.5 fsc (modo de 256 y SMS) | 3420 ciclos maestros / 15 = 228 → 0 | 0 (fija) | [Hoja técnica y foro gendev](https://segaretro.org/Sega_Mega_Drive/Technical_specifications) |
+| PlayStation | 15 / divisor del modo (4 a 10) × fsc | 3413 / 15 = 227.53 → 0.533 | 263 × 0.533 por cuadro | Reloj de video 53.69 MHz = 15 fsc |
+| Nintendo 64 | 3.4 fsc (640) o 1.7 fsc (320) | 227.5 → 1/2 | 1/2 | Reloj de video 48.68 MHz = 13.6 fsc, un punto cada 4 |
+| PlayStation 2 | ancho × 54/2560 MHz | 3432 / 15.09 = 227.5 → 1/2 | 1/2 (0.75 en 480i) | Reloj del GS 54 MHz (4 × 13.5 MHz) |
+| PC con CGA | 4 fsc (medio punto de 14.318 MHz) | 228 → 0 | 0, decodificador enganchado a la ráfaga de la CGA | Modelo medido de reenigne (el de DOSBox) |
+| Sega Saturn | 2 fsc (modo de 352) o 1.875 fsc (modo de 320); el doble en 704 y 640 | 455 puntos = 227.5 → 1/2 (352); 427 puntos = 227.73 → 0.733 (320) | 263 × s por cuadro: 1/2 (352) o 0.87 (320) | Relojes de video 28.636 MHz (8 fsc) y 26.847 MHz (7.5 fsc), un punto cada 4; 427 puntos por línea en 320, de tablas de temporización de la comunidad |
+| GameCube | ancho × 13.5/640 MHz (3.77 fsc en nativo) | 858 muestras = 227.5 → 1/2 | 1/2 (0.75 en 480i) | Frecuencia de muestreo de video estándar, 13.5 MHz |
+
+**NES:** la consola no tiene RGB. El núcleo FCEUmm entrega el número de color (tono 0–15, nivel 0–3, 3 bits de énfasis) y el programa genera la onda cuadrada del chip 2C02 con los voltajes medidos de nesdev, normalizados con el negro en 0.312 V y el blanco en 1.100 V:
+
+| Nivel | Bajo | Alto | Bajo con énfasis | Alto con énfasis |
+| --- | --- | --- | --- | --- |
+| 0 | −0.107 | 0.386 | −0.152 | 0.239 |
+| 1 | 0.000 | 0.670 | −0.071 | 0.462 |
+| 2 | 0.305 | 1.000 | 0.173 | 0.741 |
+| 3 | 0.721 | 1.000 | 0.508 | 0.741 |
+
+La onda está en alto cuando frac(x + tono/12 + 1/24) < 0.5 (tono 0 siempre alto; 13–15 siempre bajo; 14–15 a nivel 1). La ráfaga de color es el tono 8: el decodificador gira 75° para que caiga en 180°. Verificado: los 12 tonos coinciden con el decodificador de referencia de nesdev (30° por tono).
+
+**Control automático de color (ACC), desde la versión 64:** la tele ajusta la ganancia del color para que la ráfaga, ya filtrada (solo su fundamental), mida 40 IRE. La ráfaga de la NES es una onda cuadrada de 0.148 a 0.524 V: su fundamental mide 0.376 × 4/π = 0.479 V p-p, o 0.608 en unidades de negro a blanco (0.312 a 1.100 V). La ráfaga normal equivale a 40/92.5 = 0.432 en esas unidades (negro en 7.5 IRE, blanco en 100), así que el color de la NES se multiplica por 0.432/0.608 = 0.712 en compuesto, S-Video, RGB y píxeles crudos. El decodificador de referencia de nesdev normaliza con voltajes fijos y deja esta corrección como opcional (y la calcula sobre la onda cuadrada, no sobre su fundamental). Supuesto declarado: el contraste de la tele lleva el blanco de la NES a 1; si la tele escalara el brillo por el sincronismo, la ganancia sería otra (0.60). Pendiente de comprobar con fotos de una tele real.
+
+**Auditoría de unidades (versión 64):** con las barras SMPTE al 75 %, el codificador da el brillo y la croma p-p de la norma con una diferencia máxima de 0.05 IRE, y fases con menos de 0.6° de diferencia (redondeo de los coeficientes). Los 16 voltajes de la NES coinciden con nesdev con una diferencia máxima de 0.0004. Los 18 sombreadores se compilan antes de cada versión con DXC, el compilador de Microsoft, con las reglas de HLSL 2018 (las mismas que FXC).
+
+**Super Nintendo de 2 chips y 1CHIP.** En la placa SHVC-CPU-01 no hay condensadores de filtro entre el chip de video (S-PPU2) y el codificador: solo dos transistores seguidores por color. Lo lento es la salida del propio chip. Una medición con osciloscopio de una SHVC-CPU-01 sin modificar da unos 100 ns de subida y 250 ns de bajada (del 10 al 90 %); las placas de un solo chip, unos 20 ns. Un píxel dura 186 ns. El programa lo modela por color, antes del codificador, como un primer orden con una constante para subir y otra para bajar:
+
+```latex
+o_{k} = o_{k-1} + (c_k - o_{k-1})\,\bigl(1 - e^{-\Delta t/\tau}\bigr),\qquad \tau = \begin{cases} 100/2.197\ \mathrm{ns} & c_k > o_{k-1} \\ 250/2.197\ \mathrm{ns} & c_k \le o_{k-1} \end{cases}
+```
+
+Un píxel blanco sobre negro deja un 20 % en el siguiente. Medido en capturas del programa, los bordes que bajan se suavizan entre un 16 y un 20 %, y los que suben un 11 %. La casilla «Super Nintendo de 1 chip» quita esta estela. El codificador de la 1CHIP no tiene datos publicados: se usa el mismo de la de 2 chips.
+
+**Sega Saturn.** Codificador Sony CXA1645M; por compuesto, con trampa en el brillo (ver abajo). En 352 de ancho, el reloj es justo 2 fsc: una trama de un píxel cae en la subportadora y sale como un color fijo, sin arcoíris. En 320 (1.875 fsc, como la Mega Drive en 320) la trama hace arcoíris.
+
+**Trampa del CXA1645 (Saturn y PlayStation, por compuesto).** La [hoja de datos](https://wiki.console5.com/tw/images/2/2f/CXA1645P-M.pdf) pide, cuando se usa la salida compuesta, un condensador o un condensador y una bobina en serie entre el pin YTRAP (17) y tierra; no afecta a la salida Y del S-Video. Valores recomendados para NTSC: L = 68 µH, C = 28 pF. Con la resistencia de entrada del pin, 1.5 kΩ:
+
+```latex
+H(f) = \frac{jX}{R_s + jX},\qquad X = 2\pi f L - \frac{1}{2\pi f C},\qquad R_s = 1.5\ \mathrm{k\Omega}
+```
+
+| Frecuencia | 1 MHz | 2 MHz | 3 MHz | 3.58 MHz | 5 MHz |
+| --- | --- | --- | --- | --- | --- |
+| Brillo | −0.3 dB | −2.0 dB | −8.4 dB | −28 dB | −5.1 dB |
+
+Supuesto: que Sega y Sony montaran los valores recomendados (no se pudieron leer los esquemas). Las PlayStation posteriores usan el CXA2075, con la trampa dentro del chip y sin respuesta publicada: se usa la misma. Hasta la versión 50 este documento decía que la Saturn no tenía trampa; eso solo vale para S-Video.
+
+**Codificador de cada consola, por compuesto:**
+
+| Consola | Codificador | Trampa del brillo | En el modelo |
+| --- | --- | --- | --- |
+| Mega Drive 1 | Sony CXA1145 | LC paralelo de la placa (100 µH, 18 pF) | Sí, ajustada a una captura real |
+| Mega Drive 2 | CXA1145, CXA1645, KA2195 o MB3514 según la revisión | Depende de la placa | Se usa la del modelo 1 |
+| Saturn, PlayStation | Sony CXA1645 (PS1 posterior: CXA2075) | LC serie en el pin YTRAP | Sí, valores recomendados por Sony (supuesto) |
+| Nintendo 64 (NUS-CPU-01 a 04) | Rohm BA7242F (ENC-NUS) | El chip no tiene pin de trampa | Sin trampa |
+| Super Nintendo | Nintendo S-ENC (BA6592F) | No documentada | Sin trampa (coincide con las fotos de la WEGA) |
+| PS2, GameCube, N64 posteriores | Chips propios sin hoja de datos pública | Desconocida | Sin trampa |
+
+**GameCube.** La interfaz de video saca muestras a 13.5 MHz, 858 por línea. Se trata como la PS2: fase invertida en cada línea, imagen 4:3 (o 16:9 con el modo de la tele, ver «Punto del haz»).
+
+**Resolución interna (PS1, N64, PS2):** la consola dibuja a 2× o 4× y cada bloque X×X se promedia en un píxel nativo antes del cable; el tramado de 4×4 se aplica a escala nativa (PS1 por opción del núcleo, N64 con un parche en Angrylion, PS2 "Unscaled").
+
+**Limitaciones:** solo NTSC; el codificador de cada consola se trata como ideal, salvo las trampas del brillo de la tabla anterior (de la Mega Drive 1 se modela la trampa LC de la placa, no la respuesta interna del CXA1145, al que se atribuye su compuesto borroso); el ancho visible y los bordes dependen de lo que entrega cada núcleo.
+
+**Atari 2600 (desde la versión 56).** El chip de video (TIA) genera la señal directamente, con un desfasador digital de quince ángulos para el color. Cada punto dura un ciclo del reloj de color (3.579545 MHz) y cada línea tiene 228 ciclos exactos, así que la fase no avanza ni por línea ni por cuadro: los puntos de color quedan quietos. La consola solo tenía salida de RF, con el modulador dentro, y el programa arranca así. El núcleo (Stella) entrega cada punto dos veces (320 de ancho) con su paleta estándar, que se vuelve a codificar en la cadena. Se apagan el filtro NTSC y la mezcla de cuadros de Stella, porque el P22 se apaga en milisegundos y no mezcla un cuadro con el siguiente.
+
+**Dreamcast (desde la versión 56).** Salía por compuesto, S-Video o RGB a 15 kHz, y por VGA a 31 kHz. El modelo usa la salida de tele a 480i. Del codificador no hay datos publicados, así que va sin trampa en el brillo, y su reloj se toma como la frecuencia de muestreo de video estándar (13.5 MHz para 640 puntos, 227.5 ciclos de color por línea), igual que la GameCube. El perfil de tele es el de finales de los 90: peine, modulación de velocidad y cañón mejorado.
+
+**Arcade (desde la versión 56).** Las máquinas no usaban una tele, sino un monitor RGB de 15 kHz. Se toma el Wells-Gardner K7000, el más usado a finales de los 80. Según el manual del fabricante tiene fósforo P22, de 15.1 a 16.8 kHz, ancho de banda de 12 MHz típico (-3 dB) y subida en menos de 50 ns. Como solo tiene entrada RGB, no hay separador de color, realce de bordes ni modulación de velocidad.
+
+Los juegos verticales se ven como en la máquina: el monitor iba girado dentro del mueble, así que la imagen del tubo se rota en pantalla y las líneas de barrido quedan verticales.
+
+Supuestos del arcade:
+
+- El punto del haz es el medido en la tele, porque los tubos de arcade eran de tele.
+- La imagen llena los 52.6 µs visibles de la línea, porque el núcleo no informa el reloj de píxel de cada placa (CPS-2: 8 MHz para 384 puntos; Neo Geo: 6 MHz para 320).
+
+**PC Engine / TurboGrafx-16 (desde la versión 57).** El chip de video (HuC6260) cuenta 1365 ciclos de un reloj maestro de 21.477 MHz por línea, o sea 227.5 ciclos de color, así que la fase se invierte en cada línea. Saca puntos a 5.37, 7.16 o 10.74 MHz (1.5, 2 o 3 veces la subportadora). Con cuadros de 262 líneas, la fase vuelve igual en cada cuadro. La TurboGrafx-16 solo traía salida de RF, y así arranca. El núcleo entrega la paleta RGB del chip y la codificación la hace la cadena.
+
+**Sega 32X (desde la versión 57).** Sigue los tiempos de la Mega Drive. La 32X mezcla su imagen con el RGB de la consola y lo pasa por su propio codificador, un Rohm hecho a medida sin hoja de datos, así que va sin trampa en el brillo.
+
+**Commodore 64 (desde la versión 57).** El VIC-II NTSC tiene un reloj de puntos de 8.18 MHz (16/7 de la subportadora), 520 puntos por línea (227.5 ciclos de color) y 263 líneas, así que la fase avanza medio ciclo por cuadro. Además de RF y compuesto, tenía brillo y color separados para el monitor 1702, equivalentes a S-Video. Arranca por RF.
+
+**Naomi y Atomiswave (desde la versión 57).** Corren en el mismo núcleo del Dreamcast. La Naomi saca 640 × 480 progresivo a 31 kHz, y su interruptor DIP 1 elige 15 o 31 kHz. El mueble Naomi Universal traía un monitor de 29" a 31 kHz. El punto se calcula como en los monitores de PC: FWHM = 1.3 × la separación entre píxeles.
+
+Supuestos de la Naomi:
+
+- Ancho de banda del monitor: 30 MHz.
+- Área visible: 520 × 390 mm.
+- Tiempos: los de VGA (25.175 MHz).
+
+## Cable y separación de brillo y color
+
+Con compuesto, brillo y color viajan mezclados y la tele los separa; cómo los separa decide cuánto dot crawl y cuántos bordes de color se ven. Con S-Video llegan separados (Y y C) y con RGB llegan los tres colores directos: no hay separador ni decodificador.
+
+**Filtro de muesca (teles de la época de NES, Mega Drive y Super Nintendo).** El color se toma con un paso de banda de 2 a 4 MHz centrado en 3.0 MHz (ganancia 1 en fsc). Al brillo se le quita solo una trampa estrecha de ±0.31 MHz alrededor de fsc (ancho tomado de una patente de RCA):
+
+```latex
+C = \mathrm{BP}_{2\text{–}4\,\mathrm{MHz}}(S),\qquad Y = S - \mathrm{BP}_{\pm 0.31\,\mathrm{MHz}}(S)
+```
+
+Lo que la trampa deja pasar de las bandas laterales del color queda en el brillo: son los puntos del dot crawl en los bordes. Los pasos de banda son gaussianas moduladas a fsc (σ = 0.1325 / ancho en µs, corte de −3 dB en ±ancho).
+
+**Filtro peine de 2 líneas (teles de gama alta de los 90).** El color sale de la diferencia con la línea anterior del mismo campo:
+
+```latex
+C = \tfrac12\left(S_\ell - S_{\ell-1}\right),\qquad Y = S - C,\qquad g = \tfrac12\left(1 - e^{-i2\pi s}\right)
+```
+
+La ráfaga de referencia pasa por el mismo filtro, así que la tele se engancha al color girado: el demodulador compensa el giro arg(g) y la ganancia 1/|g|. Lo que queda del color en el brillo es |cos(π s)| de su amplitud:
+
+**Filtro peine de 3 líneas (teles de los 2000, como las Sony WEGA FS).** Usa la línea de arriba y la de abajo; su ganancia es real, sin giro de fase:
+
+```latex
+C = \tfrac{1}{4}\,(2S_n - S_{n-1} - S_{n+1}),\qquad \text{color que queda en el brillo} = \tfrac{1}{2}\,(1 + \cos 2\pi s)
+```
+
+| Consola | Avance s | Color en el brillo, peine de 2 líneas | Peine de 3 líneas | Separador |
+| --- | --- | --- | --- | --- |
+| N64, PS2, GameCube, Saturn en 352 | 1/2 | 0 % | 0 % | El de la tele elegida |
+| PlayStation | 0.533 | 10 % | 1 % | El de la tele elegida |
+| Saturn en 320 | 0.733 | 67 % | 45 % | El de la tele elegida |
+| Super Nintendo, NES | 1/3 | 50 % | 25 % | El de la tele elegida |
+| Mega Drive, CGA | 0 | 100 % (el peine borraría el color) | 100 % | Muesca, sin opción |
+
+El separador lo pone el perfil de tele elegido (sección «Perfiles de tele»). Desde la versión 38, la Super Nintendo y la NES pasan por el peine de la tele: [crtdatabase](https://crtdatabase.com/crts/sony/sony-kv-32s45) documenta muchos puntos con peines de 2 líneas en 240p por compuesto. La Mega Drive sigue con muesca: su fase se repite en cada línea y un peine adaptable se queda en su muesca. Los peines reales eran adaptables y su lógica no está publicada, así que el modelo es el peor caso.
+
+Comparado con fotos de una Sony WEGA KV-27FS210 con una SNES 1CHIP, el separador (muesca, peine de 2 o de 3 líneas) casi no cambia el arcoíris del pasto en Super Ghouls'n Ghosts: el exceso que quedaba venía del ancho de banda del color (abajo).
+
+**Anchos de banda del receptor.** Brillo 4.2 MHz; color 0.8 MHz en las teles de consumo y 1.3 MHz en los monitores PVM y BVM, cada uno con dos etapas RC en cascada (respuesta causal, que arrastra en el sentido del barrido, con el retardo medio compensado):
+
+```latex
+h(t) = \frac{t}{\tau^2}e^{-t/\tau},\qquad f_c = \frac{0.6436}{2\pi\tau}
+```
+
+El 0.8 MHz es el ancho típico de demodulación de color en la [hoja de datos de un jungla, el NTE7150](https://web.archive.org/web/2023/https://www.nteinc.com/specs/7100to7199/pdf/nte7150.pdf) (de 0.5 a 1.5 MHz). Con fotos de la WEGA por S-Video, el color fino del pasto respecto al RGB era ×0.8 en la tele real; con 1.3 MHz el programa daba ×1.1 y con 0.8 MHz da ×0.84. Que un monitor de estudio deje pasar 1.3 MHz es un supuesto.
+
+**Limitaciones:** por RF se modelan la banda del canal y la nieve (sección siguiente), pero no la pérdida de sincronía, el apagado del color ni las barras de algunos moduladores; la parte adaptable de los peines no está (peor caso); el brillo de 4.2 MHz es de norma y el color de 0.8 MHz es el típico de una hoja de datos, no de un receptor medido.
+
+## Conexión por RF (antena o coaxial)
+
+Desde la versión 52 el cable puede ser RF: el compuesto de la consola pasa por su modulador de RF y entra por la antena de la tele, en el canal 3 o 4 (1 o 2 en Japón). Antes de llegar al separador de brillo y color, el programa le aplica dos cosas que tienen datos: la banda del canal y la nieve.
+
+**Banda del canal.** Los moduladores de RF limitan la entrada de video a 4.2 MHz, con una respuesta de ±1 a 1.5 dB. En la tele, la pendiente de Nyquist del filtro de frecuencia intermedia (FI) deja el video plano tras demodular, y la trampa del sonido corta a 4.5 MHz. El demodulador Philips TDA9885 da -3 dB en 3.95 MHz con su trampa de 4.5 MHz. Respuesta usada, de fase lineal, porque las teles igualaban el retardo de grupo del filtro de FI:
+
+```latex
+H(f) = \begin{cases} 1 & f < 3.8\ \mathrm{MHz} \\ \cos\!\left(\dfrac{\pi}{2}\,\dfrac{f - 3.8}{0.8}\right) & 3.8 \le f \le 4.6\ \mathrm{MHz} \\ 0 & f > 4.6\ \mathrm{MHz} \end{cases}
+```
+
+Medido en el filtro que usa el programa (ventana de Hann): 0 dB hasta 3.58 MHz, -1.5 dB en 4.08 MHz (borde superior del color), -3.1 dB en 4.2 MHz y -14 dB en 4.5 MHz.
+
+**Nieve.** Es ruido blanco del receptor. Se suma a la señal antes del filtro del canal, se genera nuevo en cada cuadro y pasa por el separador de la tele, así que también ensucia el color. Su nivel se elige como relación portadora/ruido en RF. Los cuatro valores son los que el TASO asoció a sus grados de calidad de imagen, que aquí quedan solo como referencia de a qué recepción correspondía cada uno:
+
+| Grado | RF | Video | Ruido eficaz (blanco = 1) |
+| --- | --- | --- | --- |
+| Excelente: sin nieve perceptible | 45 dB | 41 dB | 0.0089 |
+| Fina: nieve apenas perceptible | 35 dB | 31 dB | 0.028 |
+| Pasable | 29 dB | 25 dB | 0.056 |
+| Marginal | 25 dB | 21 dB | 0.089 |
+
+La S/N de video (negro a blanco contra ruido eficaz) se toma 4 dB por debajo de la de RF, según la equivalencia del manual de CATV de Jerrold (39 dB de video ≈ 43 dB de RF). Si σ es el ruido por muestra y h el filtro del canal:
+
+```latex
+\sigma_{\text{video}} = 10^{-S/N/20} = \sigma\,\sqrt{\textstyle\sum_n h_n^2}
+```
+
+Por defecto se usa el grado excelente: una consola conectada con un coaxial corto. Los moduladores comerciales dan de 40 a 60 dB de S/N de video, y la FCC pide 43 dB entre la portadora y el ruido en las redes de cable.
+
+**Lo que no se modela, y por qué.**
+
+- **Saturación del color.** El filtro de FI baja la subportadora de color entre 0.9 dB (EPCOS M3654K) y 2.4 dB (EPCOS M3568M). Pero baja igual la ráfaga de referencia, y el control automático de color de la tele lo compensa.
+- **Batido de 920 kHz.** Es el sonido de 4.5 MHz contra el color de 3.58 MHz. Las hojas de datos de los demoduladores lo miden con el sonido de 10 a 24 dB bajo la portadora de imagen, y lo dan de 40 a 64 dB bajo el color: NJM2542 40 dB típico; Philips TDA9808, 64 dB. El batido crece con el nivel del sonido. Con el de un modulador real (unos 15 dB bajo la imagen) y la trampa del sonido de la FI (de 24 a 43 dB más), queda unos 60 a 80 dB bajo el color: invisible. Se veía al desafinar la sintonía fina hacia el sonido, y eso no se modela.
+- **Pérdida de sincronía, apagado del color y barras verticales.** La pérdida de sincronía y el apagado del color con señal muy débil, y las barras verticales de algunos moduladores, no se modelan: no encontré mediciones.
+
+## Decodificación de color
+
+La tele demodula U y V con la fase de la ráfaga y los convierte a RGB con los ejes de su chip; por defecto se usan los del Sony CXA2025AS con el eje de EE. UU., que es lo que había en las teles de América.
+
+**Demodulación** (con el giro del peine cuando corresponde):
+
+```latex
+U = 2C\sin(\phi + \theta_{\text{peine}}),\qquad V = 2C\cos(\phi + \theta_{\text{peine}})
+```
+
+**Matriz a RGB.** Cada diferencia de color se demodula en un eje de ángulo α y ganancia g relativa a B−Y (que vale 2.032 veces U):
+
+```latex
+(X - Y) = g \cdot 2.032\,(U\cos\alpha + V\sin\alpha)
+```
+
+| Decodificador | R−Y | G−Y | B−Y | Fuente |
+| --- | --- | --- | --- | --- |
+| Norma NTSC | 90° × 0.56 (1.140 V) | −0.395 U − 0.581 V | 0° × 1 (2.032 U) | Matriz de estudio |
+| Sony CXA2025AS, Japón | 95° × 0.78 | 240° × 0.30 | 0° × 1 | [Sony CXA2025AS](https://www.alldatasheet.com/datasheet-pdf/pdf/46738/SONY/CXA2025AS.html), registro AXIS = 0 |
+| Sony CXA2025AS, EE. UU. | 112° × 0.83 | 252° × 0.30 | 0° × 1 | Sony CXA2025AS, registro AXIS = 1 |
+| Sanyo LA7610 / 7615 / 7625 | 104° × 0.90 | −122° × 0.30 | 0° × 1 | Hoja de datos de Sanyo |
+| Philips TDA837x / 884x, matriz de EE. UU. | 100°, ganancia de B−Y | 235° × 0.30 / 1.14 | −10° × 1 | Hoja de datos de Philips (MAT = 1) |
+| Sanyo LA76814 | 105° × 0.90 | −118° × 0.30 | 0° × 1 | Hoja de datos de Sanyo |
+| Panasonic AN5308NK | 88° × 0.56 | −0.509 (R−Y) − 0.194 (B−Y) | −2.5° × 1 | Hoja de datos de Panasonic |
+
+Regla común: B−Y con la ganancia de la norma (2.032 U); los demás ejes, relativos a él según cada hoja de datos.
+
+Comprobación: el cielo de Super Mario Bros. (color $22 de la NES) sale A679FF con la norma y 5F91FF con el eje americano, casi igual al azul de las paletas tomadas de consolas reales (5C94FC).
+
+**Negro en 7.5 IRE (desactivado por defecto desde la versión 38.5).** La norma de EE. UU. ponía el negro en 7.5 IRE y una tele calibrada para las emisoras lo esperaba ahí; las consolas lo sacaban en 0 IRE, así que con la casilla activada todo lo que queda debajo se hunde:
+
+```latex
+v' = \frac{v - 0.075}{1 - 0.075}
+```
+
+En casa, la perilla de brillo se ajustaba a ojo, y los juegos se diseñaban en Japón, donde las teles no tienen ese escalón. Por eso el valor de fábrica es el negro de la consola como negro. Medido con Super Ghouls'n Ghosts contra una foto de una WEGA real, cada zona como fracción del blanco:
+
+| Zona | Con 7.5 IRE | Sin 7.5 IRE | Tele real |
+| --- | --- | --- | --- |
+| Tierra | 52 % | 64 % | 68 % |
+| Tronco grande | 35 % | 48 % | 60 % |
+| Árboles del fondo | 5 % | 10 % | 27 % |
+
+La diferencia que queda en lo muy oscuro se atribuye sobre todo a la cámara, que levanta las sombras.
+
+**Curva del tubo:** L = max(v', 0)^γ con γ = 2.4 (ajustable de 2.0 a 2.8).
+
+**Limitaciones:** siete chips concretos; otras marcas usaban ejes parecidos pero no idénticos. No se modela la corrección de tonos de piel que traían algunos chips. En fotos de una WEGA, todo el color salía girado unos 12° hacia el rojo con S-Video; no se aplica porque su origen (tinte, chip o codificador de la SNES 1CHIP) no se puede separar.
+
+**Perilla de tinte (desde la versión 53).** Todas las teles NTSC tenían un control de tinte para corregir el tono de piel. El circuito corre la fase de la referencia de 3.58 MHz del demodulador. Eso equivale a girar el vector (U, V) alrededor del gris, antes de la matriz del chip:
+
+```latex
+\begin{pmatrix} U' \\ V' \end{pmatrix} = \begin{pmatrix} \cos\theta & -\sin\theta \\ \sin\theta & \cos\theta \end{pmatrix} \begin{pmatrix} U \\ V \end{pmatrix},\qquad -50^\circ \le \theta \le 50^\circ
+```
+
+Con θ positivo, la piel (a unos 123°) va hacia el amarillo y el verde; con θ negativo, hacia el rojo y el morado. El rango sale de las hojas de datos: Panasonic AN5192K, ±50° típico (de 30 a 65); NTE1890, ±50° como mínimo; los chips Philips con bus I²C, ±40°. En 0 queda en el punto nominal. Se aplica en compuesto, RF y S-Video, pero no en RGB, donde no hay subportadora.
+
+## Perfiles de tele
+
+Cada perfil fija lo que depende de la tele: decodificador, separador, color del tubo, modulación de velocidad, cañón, realce, sobrebarrido, tamaño y ancho de banda del color. Solo se agrega un modelo si hay datos de su chip, su separador y su tubo. La tele por defecto es la Sony KV-27S22.
+
+| Tele | Decodificador | Separador | Color del tubo | SVM | Cañón | Color (MHz) |
+| --- | --- | --- | --- | --- | --- | --- |
+| Sony Trinitron KV-27S22 (1997, por defecto) | CXA2025AS, EE. UU. | Muesca | 9300 K + 27 MPCD, SMPTE C | No | Típico | 0.8 |
+| Sony Trinitron KV-27S25 (1996) | CXA2025AS, EE. UU. | Peine de 2 líneas | 9300 K + 27 MPCD, SMPTE C | No | Típico | 0.8 |
+| Sony WEGA KV-27FS (2001-2005) | Norma (medido con fotos) | Peine de 3 líneas | 9300 K + 27 MPCD, SMPTE C | No | Típico | 0.8 |
+| Panasonic CT-27SF35 (1998) | Panasonic AN5308NK | Muesca | 9300 K + 27 MPCD, SMPTE C | Sí | Típico | 0.8 |
+| RCA F27676BC / G27681CK | Sanyo LA7610 | Muesca | 9300 K + 27 MPCD, SMPTE C | No | Típico | 0.8 |
+| Philips-Magnavox TP2784 | Philips, matriz de EE. UU. | Muesca | 9300 K + 27 MPCD, SMPTE C | No | Típico | 0.8 |
+| Sony PVM-20M2U | Norma | Peine de 2 líneas | P-22, D65 (neutro) | No | Mejorado | 1.3 |
+| Sony PVM-14M2U (13") | Norma | Peine de 2 líneas | P-22, D65 (neutro) | No | Mejorado | 1.3 |
+| Sony PVM-20M4U | Norma | Peine de 2 líneas | SMPTE C, D65 | No | Mejorado | 1.3 |
+| Sony BVM-20F1U / D20F1U | Norma | Peine de 2 líneas | SMPTE C, D65 | No | Mejorado | 1.3 |
+
+Los ajustes se aplican por capas: la señal de la consola (fija), sus valores de fábrica, el perfil de tele encima y, al final, los retoques a mano. «Valores de fábrica» vuelve a las dos primeras capas más la tele elegida; si se toca algo del perfil, la tele aparece como «modificada a mano». Todos los perfiles dejan el negro en 0 IRE (ver «Negro en 7.5 IRE»).
+
+La KV-27S22 tiene el mismo jungla y el mismo tubo (A68KZJ50X) que la KV-27S25, pero solo entrada de antena y compuesto, sin chip de peine. La WEGA usa ejes de norma porque, con fotos de una KV-27FS210 por S-Video y por RGB, la norma reproduce los colores con la mitad de error que los ejes americanos. Quedan fuera, por falta de datos del chip, la JVC serie D y la Sony KV-34XBR960 de 1080i.
+
+**Comparación con fotos de una KV-27S22 por RGB (versión 89, sin cambios).** La [guía de Sunthar](https://sector.sunthar.com/guides/crt-rgb-mod/sony-kv-27s22.html) muestra el mod: el S-Video entra por el selector IC1261 (Mitsumi MM1311A) con brillo y color separados, sin trampa de color, y el RGB entra por las patas 17 a 20 del CXA2025AS, la entrada del menú en pantalla, después del decodificador y del realce de nitidez. Sus fotos de Super Mario World, Super Metroid, Mega Man X y Sonic, puestas junto a capturas del programa con el mismo perfil y cable, coinciden en colores, líneas de barrido y sobrebarrido. Quedan dos diferencias abiertas:
+
+- La tele se ve más nítida de lado a lado. El programa limita el RGB a 4.2 MHz por canal, un supuesto: la hoja de datos del CXA2025AS no da respuesta en frecuencia para la entrada RGB.
+- El programa marca más el espacio entre líneas en zonas claras, y el resplandor alrededor de figuras brillantes. Las fotos no sirven para medirlo: los blancos están saturados (254 de 255), lo que ensancha lo brillante.
+
+Se necesitan fotos sin sobreexponer, idealmente del 240p Test Suite, o el ancho de banda de la entrada RGB del jungla, antes de cambiar algún valor.
+
+**Máscara de cada perfil (datos de la rejilla).** Tipo de máscara y paso de la terna de cada tubo, los que usa la rejilla de fósforo:
+
+| Perfil | Tubo | Máscara | Paso | Estado |
+| --- | --- | --- | --- | --- |
+| Sony PVM-20M2U | [M49KGH11X](https://crtdatabase.com/crts/sony/sony-pvm-20m2u) | Rejilla de apertura | 0.40 mm | Dato del folleto de Sony de la serie ([PVM-20M2MD](https://ConsoleMods.org/wiki/images/b/bb/PVM-20M2MD_PVM-14M2MD_Brochure.pdf)) |
+| Sony PVM-14M2U | [M34KBE11X](https://crtdatabase.com/crts/sony/sony-pvm-14m2u) | Rejilla de apertura | 0.25 mm | Dato |
+| Sony PVM-20M4U | [M49LCB20X (HR Trinitron)](https://crtdatabase.com/crts/sony/sony-pvm-20m4u) | Rejilla de apertura | 0.31 mm | Dato |
+| Sony BVM-20F1U | Super fine pitch Trinitron | Rejilla de apertura | 0.30 mm | Dato del [manual de Sony](https://caraudio.manualsonline.com/manuals/mfg/sony/bvm_14f5u_14f5e.html?p=8) |
+| Sony KV-27S25 y KV-27S22 | [A68KZJ50X](https://crtdatabase.com/crts/sony/sony-kv-27s22) | Rejilla de apertura | sin dato | Referencias: Trinitron curva de 27" posterior, 0.75 mm ([KV-27S46](https://crtdatabase.com/crts/sony/sony-kv-27s46)); PVM-2530 de 27" "fine pitch", 0.73 mm |
+| Sony WEGA KV-27FS | [M68LNH050X (FD Trinitron)](https://crtdatabase.com/crts/sony/sony-kv-27fs210) | Rejilla de apertura | sin dato | Más fina que las Trinitron curvas de 27" ([KV-27FS12](https://crtdatabase.com/crts/sony/sony-kv-27fs12)) |
+| Panasonic CT-27SF35 | [M68LNK161X](https://crtdatabase.com/crts/panasonic/panasonic-ct-27sf35) | Ranuras | sin dato | Referencias de 27" con ranuras: 0.87 mm (Samsung, [CT-27G6](https://crtdatabase.com/crts/panasonic/panasonic-ct-27g6e)), 0.80 mm ([Hitachi 27CX01B](https://crtdatabase.com/crts/hitachi/hitachi-27cx01b)) |
+| RCA F27676BC | [A68ADT27X01](https://crtdatabase.com/tubes/a68adt27x01) | Ranuras | sin dato | Igual que arriba |
+| Philips-Magnavox TP2784 | [A68AJB82X](https://crtdatabase.com/crts/philips-magnavox/philips-tp2784-c101) | Ranuras | sin dato | Igual que arriba |
+
+Los monitores profesionales tienen el paso publicado; las teles de consumo no. Las tres de ranuras necesitan otra forma: columnas de ranuras verticales cortadas por puentes horizontales y desplazadas media ranura entre columnas vecinas, así que la luz no forma franjas continuas como en el Trinitron. El paso de los tubos de consumo no está publicado: se usan los supuestos de la tabla, por confirmar con hojas de datos de los tubos o fotos macro con escala. El largo de ranura y de puente sale de patentes (abajo).
+
+**Brillo de la rejilla (versiones 92 y 100).** En el tubo cada franja recibe la energía de toda la terna y brilla unas tres veces más; un monitor no puede subir un subpíxel por encima de su máximo. La versión 91 dejaba la imagen a un tercio del brillo. La 92 subía la ganancia de cada píxel hasta que su canal más fuerte tocaba el máximo, igual en los tres canales. Medido en capturas a pantalla completa (fila de franjas R, G, B):
+
+| Juego | Versión 91 | Versión 92 | Ganancia |
+| --- | --- | --- | --- |
+| Super Mario World, cielo | 169, 190, 180 | 225, 255, 233 | \~2× (el verde toca 255) |
+| Sonic, cielo | 20, 31, 195 | 28, 42, 255 | \~1.8× (el azul toca 255) |
+| Mega Man X, piso verde | 18, 50, 15 | 36, 86, 33 | 2.9× (completa) |
+
+Esa ganancia aplanaba lo claro. Con K el pico de la rejilla (unas 3 veces el promedio), todo canal por encima de 1/K salía con el mismo pico: unos 0.33 de luz lineal, un 60 % en valores de pantalla. Se perdían las degradaciones y el detalle en lo claro; eran las zonas quemadas de Street Fighter II con la rejilla de arcade.
+
+La versión 100 baja el contraste de la rejilla en lo claro en vez de recortar. Con m la rejilla en cada píxel (promedio 1, pico K), c el canal más fuerte del píxel y d la profundidad de la rejilla:
+
+```latex
+L = c\,\bigl(1 - d + d\,m\bigr), \qquad d = \min\!\left(1,\ \frac{1/c - 1}{K - 1}\right)
+```
+
+El promedio de luz queda exacto en todos los niveles y el pico de las franjas toca justo el máximo del monitor. Hasta c = 1/K la rejilla está entera; en el blanco puro desaparece. Con la Sony (3 píxeles por terna, K = 3):
+
+| Luz del canal más fuerte (lineal) | Profundidad de la rejilla | Luz promedio | Pico de la franja |
+| --- | --- | --- | --- |
+| 0.10 | 100 % | 0.10 | 0.30 |
+| 0.30 | 100 % | 0.30 | 0.90 |
+| 0.50 | 50 % | 0.50 | 1.00 |
+| 0.70 | 21 % | 0.70 | 1.00 |
+| 1.00 | 0 % | 1.00 | 1.00 |
+
+Un CRT mostraba las franjas también sobre el blanco. Eso pide luz por encima del blanco de referencia, que solo da una salida HDR.
+
+**Salida HDR (compilación 111; experimental, sin probar en un monitor HDR real).** Apagada por defecto. Si está encendida y Windows tiene el HDR activo en ese monitor, la presentación pasa a scRGB (luz lineal en coma flotante, 1.0 = 80 nits). El blanco de la imagen queda en B nits (200 por defecto) y H = pico / B es cuánto más da el monitor; el pico es el que informa Windows (DXGI), con 1000 nits si no informa nada. La rejilla usa el mismo cálculo de arriba con H en lugar de 1:
+
+```latex
+d = \min\!\left(1,\ \frac{H/c - 1}{K - 1}\right)
+```
+
+Con H ≥ K (por ejemplo, 200 nits de blanco en un monitor de 1000, H = 5 y K = 3) la rejilla queda entera hasta el blanco puro: luz promedio 1.0, pico de la franja 3.0 veces el blanco. En el barrido del haz (F8), cada punto emite hasta H veces el blanco durante 1/H del tiempo, así que la luz total no cambia y la imagen no pierde brillo. Las capturas, las grabaciones y los videos exportados se calculan aparte en SDR. Estos números salen de un modelo en Python del mismo cálculo; en pantalla no se han medido.
+
+**Qué perfiles llevan rejilla.** A pantalla completa en el panel de 16" (píxel de 0.135 mm), una imagen de 27" se reduce a ×0.52: las teles de 27" (paso de 0.73–0.87 mm) dan unos 2.9–3.4 píxeles por terna y se pueden dibujar; los monitores profesionales (0.25–0.40 mm) dan 1.6–2.1 y solo producirían moiré, y a su distancia de uso la máscara tampoco se veía. La rejilla calcula los píxeles por terna con el tamaño de la imagen en píxeles y el del tubo en mm, y se apaga por debajo de unos 2.5. Las Sony llevan franjas continuas; Panasonic, RCA y Philips, ranuras con puentes desplazadas media ranura.
+
+**Monitores vintage del programa.** Píxeles por terna a pantalla completa en el panel de 16" (1600 píxeles de alto sobre la altura visible del tubo; en máscara de puntos, la terna horizontal es 0.87 veces el paso publicado):
+
+| Monitor | Máscara y paso | Píxeles por terna | Rejilla |
+| --- | --- | --- | --- |
+| Arcade 15 kHz (Wells-Gardner K7000, 19") | Ranuras; el tubo variaba (Zenith, RCA). 19" de Zenith: 0.74 mm ([A48ACB32X](https://crtdatabase.com/crts/zenith/zenith-a19a02d)) y 0.81 mm ([A48ACB02X](https://crtdatabase.com/crts/zenith/zenith-se1911w)) | \~4.1–4.5 | Sí, la que mejor se dibuja |
+| Naomi (Nanao MS-2932, 29") | Tubo Toshiba A68KJU96X, paso no publicado. El de la MS-2930/2931 (A68KZN696X): ranuras, 0.80–0.96 mm horizontal y 0.75 mm vertical ([NEC 4PG](https://crtdatabase.com/crts/nec/nec-multisync-pg-2740-4pg)) | \~3.1 | Sí, con el dato de su pariente como supuesto |
+| IBM 5153 (CGA) | Puntos, 0.38 mm ([crtdatabase](https://crtdatabase.com/crts/ibm/ibm-5153)) | \~2.9 en horizontal, \~1.7 entre filas | Solo con la lupa: las filas del panal no caben a tamaño normal |
+| IBM 8513 | Puntos, 0.28 mm | \~2.5 | Solo con la lupa |
+| IBM 5154 (EGA) | Puntos, 0.31 mm (IBM) | \~2.3 | Solo con la lupa |
+| NEC MultiSync 3D | Puntos, 0.28 mm | \~2.0 | Solo con la lupa |
+| Sony Multiscan 15sf | Rejilla, 0.25 mm | \~1.9 | Solo con la lupa |
+
+En la Naomi, las filas de ranuras (0.75 mm) quedan cerca de la separación entre líneas a 480 líneas (unos 0.86 mm): puede salir moiré vertical, que en el tubo real también podía verse.
+
+**Geometría típica de la máscara de ranuras (supuesto común a todos los perfiles de ranuras).** De patentes de fabricantes de tubos: paso vertical de las ranuras de 0.6 a 1.0 mm en tubos de tele ([US6570310](https://patents.google.com/patent/US6570310)); puente de 0.142 mm con paso vertical de 0.600 mm, una relación puente/paso de 0.24–0.25 ([US6781301](https://image-ppubs.uspto.gov/dirsearch-public/print/downloadPdf/6781301)); columnas vecinas desplazadas media ranura ([US6570310](https://patents.google.com/patent/US6570310)). Valores elegidos: paso vertical 0.75 mm (el medido en el tubo de la Nanao MS-2930), puente 0.2 del paso (0.15 mm), desplazamiento de medio paso. En la pantalla de 16" un 27" da ranuras de unos 2.9 píxeles de alto y un puente de unos 0.6 píxeles: el puente se dibuja como oscurecimiento parcial según el área que cubre en cada píxel.
+
+**Textura de la rejilla: matriz negra e hilos del Trinitron.** Entre franja y franja de fósforo hay grafito negro. En pantallas de franjas, el ancho del fósforo y el de la matriz negra están en una relación de aproximadamente 3:2 ([US5682079](https://patents.google.com/patent/US5682079)); en un tubo plano, 150 µm de fósforo y 103 µm de negro en el centro ([US6972515](https://image-ppubs.uspto.gov/dirsearch-public/print/downloadPdf/6972515)). Es decir, el fósforo ocupa un 60 % de cada tercio de terna. La luz total no cambia (el brillo medido de la tele ya la incluye): solo se concentra más. Con un píxel por franja, como en un panel de 16" de 2560 × 1600, el píxel promedia fósforo y negro y la imagen queda igual; la matriz negra solo se ve cuando caben unos 5 píxeles o más por terna (arcade de 19" en ese panel, o pantallas de más resolución), y entonces se dibuja por área cubierta. Otro ejemplo de ranuras: paso horizontal 0.7 mm, vertical 0.9 mm, puente 0.13 mm, con el paso vertical elegido según la separación entre líneas para evitar moiré ([US4186326](https://patentimages.storage.googleapis.com/9b/27/c0/3ebe9e34e52fa4/US4186326.pdf)). Hilos amortiguadores del Trinitron: uno o dos hilos horizontales finos, solo en los perfiles Sony; posición exacta por confirmar.
+
+**Rejilla por perfil, implementada (versión 93).** Los píxeles por terna salen de la imagen en píxeles y del tubo en mm (alto visible = 0.6 × diagonal visible); no hace falta el tamaño físico del monitor. Bajo 2.5 píxeles por terna se apaga. La terna y el paso de las ranuras se redondean a píxeles enteros para no producir franjas falsas; dentro de la terna cada píxel muestra el área de fósforo que le cae encima (60 % del ancho, matriz negra entre franjas) y, en las ranuras, lo que dejan los puentes (0.2 del paso vertical de 0.75 mm, desplazados media ranura entre ternas). El promedio de la luz es el de la imagen sin rejilla; la ganancia adaptativa usa el píxel más cubierto del patrón. Resultado a pantalla completa en el panel de 16": Sony de 27", 2.9 → 3 píxeles; Panasonic, RCA y Philips, 3.1 → 3 con ranuras de 3 píxeles; arcade de 19", 4.3 → 4; Naomi, 3.1 → 3; PVM, BVM y monitores de PC, apagada. Pendiente: los hilos amortiguadores del Trinitron (posición sin confirmar).
+
+**Pruebas de la rejilla por perfil (versiones 93 y 94).** Sony (franjas, 3 píxeles): igual que la versión 92. Panasonic por RGB (ranuras, 3 píxeles): cortes cada 3 filas, desplazados 1.5 filas entre ternas; sin moiré (el cielo de Super Mario World promediado en bloques de 6 filas varía solo entre 61.9 y 63.0). Arcade, Street Fighter II (ranuras, 4 píxeles): rojo, verde en dos píxeles, azul; puentes cada 4 filas, desplazados 2; los canales sumados por terna conservan el color. Brillo del blanco frente a la imagen sin rejilla: Sony 33 %, Panasonic 27 %, arcade 22 % (en la terna de 4 píxeles el rojo y el azul se concentran en un píxel y la ganancia tiene que bajar más); aceptable a la vista, con algunas zonas que se ven quemadas. Desde la versión 94 la rejilla es un solo ajuste para todos los sistemas, encendida por defecto; se apaga sola donde no aplica.
+
+## Monitores de PC
+
+Con los juegos de DOS la imagen no pasa por una tele sino por un monitor de PC; el programa trae cinco modelos reales y la salida compuesta de la CGA. El juego elige la resolución; el monitor decide cómo se ve: tamaño del punto, separación de las líneas, ancho de banda y tamaño de la pantalla.
+
+**El punto.** Los fabricantes no publicaban el tamaño del punto, pero lo ajustaban con una regla medida: el ancho al 50 % del punto dividido por la separación entre píxeles a la resolución para la que está hecho el monitor (RAR). El NIDL midió doce monitores de los 90: de 1.0 a 2.1 en el centro, y "en un monitor típico se ajusta entre 1.2 y 1.3" ([NIDL ADA361066](https://web.archive.org/web/2024/https://apps.dtic.mil/sti/pdfs/ADA361066.pdf)). Se usa 1.3, igual en horizontal y en vertical, con el mismo crecimiento con la corriente que en la tele:
+
+```latex
+\mathrm{FWHM} = 1.3\,\frac{\text{ancho visible}}{N_{\text{monitor}}},\qquad \sigma = \frac{\mathrm{FWHM}}{2.3548}
+```
+
+**Doble barrido.** A 31 kHz, los modos de 200 líneas se dibujan en 400: cada fila del juego son dos líneas, a ±1/4 de fila, cada una con la mitad de su energía. El monitor CGA trabaja a 15.7 kHz y dibuja 200.
+
+| Monitor | Pantalla visible | Resolución del monitor | Punto (FWHM) | Líneas de 320 × 200 | Hueco en blanco | Ancho de banda |
+| --- | --- | --- | --- | --- | --- | --- |
+| IBM 5153 (1983, CGA RGBI) | 244 × 183 mm (supuesto: 12") | 640 | 0.50 mm | 200, a 0.92 mm | 81 % | 16 MHz (supuesto) |
+| IBM 5154 (1984, EGA) | 244 × 183 mm (supuesto: el del 5153) | 640 × 350 | 0.50 mm | 200, a 0.92 mm | 81 % | 16.257 MHz (el reloj del modo 2, según IBM) |
+| IBM 8513 (1987, VGA) | 212 × 155 mm | 640 × 480 | 0.43 mm | 400, a 0.39 mm | 5 % | 30 MHz (supuesto) |
+| NEC MultiSync 3D (1990, por defecto) | 264 × 198 mm (13") | 1024 × 768 | 0.34 mm | 400, a 0.50 mm | 56 % | 45 MHz |
+| Sony Multiscan 15sf (1994, Trinitron) | 285 × 213 mm | 1024 × 768 físicos | 0.36 mm | 400, a 0.53 mm | 56 % | 60 MHz (supuesto) |
+
+En 640 × 480 el hueco en blanco baja a 32 % en el NEC y el Sony, y a 1 % en el 8513. Un monitor hecho para más resolución que la del juego deja ver más las líneas; el 8513, hecho justo para VGA, casi no las muestra.
+
+**Color y vidrio.** Blanco de 9300 K + 27 MPCD y fósforos de la hoja de datos de un tubo de monitor de Philips (M34EAQ: rojo 0.635, 0.340; verde 0.315, 0.600; azul 0.150, 0.060), casi los SMPTE C de la tele de consumo. Halación del 3.5 % (el límite IEC, que es de monitores), con vidrio oscuro del 46 % y el anillo a 17.4 mm del punto (vidrio de \~10 mm, supuesto) escalado al alto de cada pantalla. Sin limitador de corriente: no hay datos de uno de monitor.
+
+**Limitaciones:** el RAR de 1.3 sale de monitores de 21" de finales de los 90 y se aplica también al 5153 y al 8513; los anchos de banda del 5153, el 8513 y el Sony no se publicaron; la máscara de puntos y la rejilla de apertura no caben a tamaño normal en un panel de 2560 × 1600 y solo se dibujan dentro de la lupa; la cámara lenta del haz no funciona con la tele por compuesto de la CGA.
+
+**IBM 5154 (EGA, desde la versión 53).** Es un tubo de 13" con máscara de 0.31 mm y dos modos, que el monitor elige por la polaridad de la sincronía vertical:
+
+- **Modo 1:** 16 colores, 640 × 200, a 15.75 kHz. El programa lo trata como el 5153: sin doble barrido, a 14.318 MHz.
+- **Modo 2:** 64 colores, 640 × 350, a 21.85 kHz, con un reloj de 16.257 MHz.
+
+IBM da 14.318 y 16.257 MHz como «ancho de banda». Se usa el segundo, porque IBM no publica el ancho de banda analógico. Al elegir este monitor, DOSBox arranca con una tarjeta EGA.
+
+Tiempos de la cámara lenta en el modo 2, sacados de los registros estándar del modo 10h:
+
+- 93 caracteres de 8 puntos por línea, o sea 45.77 µs (21.85 kHz), de los que 80 llevan imagen.
+- La sincronía horizontal empieza en el carácter 82, así que la imagen llega 88 puntos (5.41 µs) después.
+- 366 líneas por cuadro, que dan 59.7 Hz: la misma cifra que publican las tablas de modos.
+- La sincronía vertical está en la línea 350, así que la imagen empieza 16 líneas después.
+
+Supuesto: el área visible del 5154 no está publicada, así que se usa la del 5153 (244 × 183 mm), que tiene el mismo tamaño de tubo. Con 350 líneas en 183 mm, el punto (FWHM ≈ 0.50 mm) casi llena el paso entre líneas de 0.52 mm: las líneas se ven poco. En 200 líneas (0.92 mm de paso) se ven tanto como en el 5153.
+
+## Realce de bordes (corrección de apertura)
+
+El realce es el de los chips de las teles: una línea de retardo con tres tomas que sube el brillo alrededor de f0 = 2.5 MHz y no toca lo plano; el valor por defecto, +1 dB en f0, es el centro del control del Sony CXA2025AS.
+
+```latex
+h_{\text{ap}} = \left[-\tfrac{k}{2},\; 1 + k,\; -\tfrac{k}{2}\right]\ \text{con tomas a } \pm\tau,\quad \tau = \frac{1}{2f_0}\\
+H_{\text{ap}}(f) = 1 + k\left(1 - \cos 2\pi f\tau\right)
+```
+
+k se elige para que la respuesta total del brillo (filtro RC de 4.2 MHz por la apertura) valga en f0 lo que pide el control: (1 + 2k) · |H\_RC(f0)| = 10^(dB/20).
+
+| Dato del CXA2025AS | Valor |
+| --- | --- |
+| Control de nitidez (SHARPNESS) | −8 dB (mínimo), +1 dB (centro), +5.1 dB (máximo) |
+| Frecuencia f0 (SHP-F0) | 2.5 MHz (mínimo) a 4.0 MHz |
+| Trampa de color en el brillo | −37.5 dB en fsc |
+
+Respuesta total medida en el programa con +1 dB:
+
+| Frecuencia | 1.0 MHz | 2.0 MHz | 2.5 MHz | 3.0 MHz | 3.58 MHz | 4.2 MHz |
+| --- | --- | --- | --- | --- | --- | --- |
+| Ganancia | +0.6 dB | +1.2 dB | +1.0 dB | +0.3 dB | −1.0 dB | −2.6 dB |
+
+**Limitaciones:** f0 fijo en 2.5 MHz (el chip permite hasta 4.0 MHz; el valor de fábrica no está en la hoja de datos). Relación preimpulso:sobreimpulso 1:1 (el chip permite hasta 5:1; la hoja de datos se contradice sobre el valor inicial). No hay realce en RGB, como en las teles.
+
+## Punto del haz y líneas de barrido
+
+El punto del haz es una gaussiana con el tamaño medido en un tubo de televisor de 27", más alto que ancho, que crece con la corriente de cada cañón; las líneas de barrido no son un ajuste aparte, salen del alto del punto.
+
+**Alcance del modelo.** Es una aproximación del perfil de energía del haz, no una reconstrucción de la óptica electrónica. Un punto real no es exactamente gaussiano ni simétrico, y cambia con el tipo de enfoque (electrostático o magnético), la corriente de cada cañón, la geometría del tubo y la posición en la pantalla: en los bordes se deforma. El modelo usa un solo punto medido en el centro de un tubo de 27", igual para los tres cañones y en toda la pantalla. La máscara de sombra o de apertura se dibuja aparte, como rejilla de fósforo (ver Perfiles de tele).
+
+**Tamaños medidos** en el centro de un tubo de 27" a 4 mA (la corriente de pico de una tele), ancho al 5 % del pico, de la [patente de RCA EP0443582](https://patents.google.com/patent/EP0443582A2/en):
+
+| Cañón | Ancho × alto (mm) | σ ancho (líneas) | σ alto (líneas) |
+| --- | --- | --- | --- |
+| Típico (anterior) | 2.30 × 3.49 | 0.26 | 0.39 |
+| Mejorado | 1.94 × 3.44 | 0.22 | 0.39 |
+
+Conversión: para una gaussiana, el ancho al 5 % = 4.895 σ; la separación entre líneas de un campo de 240 líneas en ese tubo es 1.81 mm (alto visible de 405.6 mm, unas 225 líneas visibles). El punto es más alto que ancho a propósito: compensa el enfoque vertical de más del yugo autoconvergente.
+
+**Crecimiento con la corriente.** La corriente que cabe en un punto crece con la potencia 8/3 de su tamaño por la carga espacial (Morrell, RCA, 1974), así que el tamaño crece con la potencia 3/8 de la corriente, que es proporcional a la luz de cada cañón:
+
+```latex
+\sigma(L) = \sigma_{\text{blanco}} \cdot \max\!\left(L^{3/8},\ 0.35\right)
+```
+
+**Haz horizontal:** cada muestra reparte su luz con su propia gaussiana; se conserva la energía. **Haz vertical:** cada línea es un trazo gaussiano que conserva la energía; en lo claro el punto crece y tapa los huecos, en lo oscuro se achica y se ven. Hueco entre líneas en 240p, en luz física sobre la pantalla del tubo:
+
+| Luz | 1.00 | 0.50 | 0.25 | 0.10 |
+| --- | --- | --- | --- | --- |
+| Hueco | 17 % | 49 % | 80 % | 98 % |
+
+En 480i las líneas de los dos campos se tocan. Un control (0.8 a 1.2) multiplica el tamaño, por la variación entre tubos.
+
+**Modo 16:9 (PS2 y GameCube).** Los juegos panorámicos mandan la misma imagen de 640 de ancho comprimida a lo ancho. Algunas teles 4:3, como las Sony WEGA FV, tenían un modo que encogía el barrido vertical a 3/4. La opción «16:9» de «Proporción» simula ese modo: la imagen queda en franja con su forma correcta, el punto es el mismo y las líneas quedan a 3/4 de su separación. Medidos en líneas, los anchos del punto crecen 4/3, y la halación usa esa geometría.
+
+**Limitaciones:** el mínimo del 35 % es estimado (solo encontré datos de monitores: 0.45 mm a 100 µA frente a 0.70 mm a 500 µA). La patente no aclara si los 4 mA son de un cañón o de los tres: los tamaños pueden variar en torno a ±20 %. Solo el centro de la pantalla: no se modela el punto más deformado en los bordes. La máscara de cada tubo se dibuja como rejilla de fósforo (ver Perfiles de tele); a 2560 × 1600, una tele de 27" da unos 3 píxeles por terna.
+
+## Modulación de velocidad del haz (SVM)
+
+Muchas teles de los 90 tenían una bobina auxiliar en el cuello del tubo, alimentada con la derivada del brillo, que mueve el haz en cada borde: se frena del lado claro y se acelera del lado oscuro, así que lo claro se estrecha y gana brillo. Está activada por defecto en PS1, N64 y PS2 (teles de finales de los 90).
+
+**Modelo.** El desplazamiento del haz es proporcional a la derivada del brillo, con limitador; la luz de cada muestra cae donde la dejó el haz desviado, así que la energía se conserva (se redistribuye, no se agrega):
+
+```latex
+x(t) = t + D\cdot\operatorname{clamp}\!\left(T_r\,\frac{dY'}{dt},\,-1,\,1\right),\qquad T_r = \frac{0.35}{B_Y}
+```
+
+Y' es el brillo en voltaje (L^(1/γ)); T\_r es el tiempo de subida de un borde completo con el ancho de banda del brillo B\_Y, así que un borde de negro a blanco da el desplazamiento máximo.
+
+**Magnitud.** No hay una medición publicada del desplazamiento en pantalla; sí de sus dos factores. La sensibilidad de la bobina es de 1 a 3 mm por amperio en el centro de la pantalla (patente de RCA; Thomson pide al menos 1.7 mm/A), y la corriente llega a 1.4 A pico a pico (patente de Thomson). Eso da un desplazamiento máximo de 0.7 a 2.1 mm, o sea de 0.07 a 0.20 µs de la línea en un tubo de unos 550 mm de ancho visible. El valor por defecto es D = 0.12 µs (desde la versión 61 se ajusta en F3 dentro de ese rango). Las mismas teles lo variaban: un Sanyo lo elige entre 4 niveles en el menú de servicio y otras lo apagan al bajar la nitidez. Una patente de Philips pide que la bobina y el video coincidan dentro de ±30 ns; el modelo los alinea exactamente.
+
+**Trampa antes del derivador.** El circuito de Philips (patente US 5,619,279) pone una segunda trampa centrada en la subportadora, de unos −6 dB, antes del derivador, porque el residuo del color desviaba el haz en cada punto:
+
+```latex
+Y'_{\text{SVM}} = Y' - 0.5\,\mathrm{BP}_{\pm 0.31\,\mathrm{MHz}}(Y')
+```
+
+Medido en el programa: con un residuo típico de color en una zona lisa, el empuje baja de 0.23 a 0.12 (1 = borde de negro a blanco).
+
+**Limitaciones:** D es un orden de magnitud a partir de dos patentes, no la medición de un televisor; cada modelo tenía su ganancia. El ancho de la trampa sigue al de la trampa del separador (±0.31 MHz, muy cerca de los ±0.29 MHz del circuito de Philips). No se modela la menor eficacia de la bobina en los bordes de pantallas planas.
+
+## Color del tubo
+
+El color del tubo convierte la luz de los fósforos de la tele a los primarios de tu monitor (sRGB), con el blanco que tenía el tubo y sin compensar la adaptación del ojo; por defecto se usa el blanco de las teles de consumo, 9300 K + 27 MPCD.
+
+```latex
+M = M_{\text{sRGB}}^{-1}\, M_{\text{fósforos}}(\text{blanco}),\qquad \text{normalizada para que el máximo del blanco sea } 1
+```
+
+| Opción | Fósforos | Blanco (x, y) | Uso |
+| --- | --- | --- | --- |
+| Neutro | sRGB (sin cambio) | D65 | Con luz en el cuarto o en ventana |
+| Tele japonesa | SMPTE C | D93: 0.283, 0.298 | Lo que veían los artistas en Japón |
+| Tele americana de norma | SMPTE C | D65: 0.3127, 0.3290 | Referencia de estudio |
+| Tele de consumo (por defecto) | SMPTE C | 9300 K + 27 MPCD: 0.281, 0.311 | Muchas teles de EE. UU. y Japón |
+
+Comprobado con colores planos: el blanco D93 sale D0E2FF en sRGB, el de 9300K+27 sale CBEEFF y el D65 queda igual.
+
+**Supuesto de visión:** en pantalla completa y con poca luz, el ojo se adapta a ese blanco en 1 o 2 minutos, como frente a la tele, así que mostrarlo tal cual es lo fiel. Con luz en el cuarto o en ventana, el ojo sigue adaptado al blanco del monitor y se ve más azul de lo que se veía.
+
+**Limitaciones:** los fósforos son los de la norma americana (SMPTE C) para todas las opciones; los tubos japoneses usaban fósforos algo distintos (no medidos aquí). No hay una opción con adaptación cromática calculada (por ejemplo con CIECAM02) para quien juega con luz. El negro de un panel IPS (unas décimas de cd/m²) es más claro que el de un CRT en un cuarto oscuro; el programa no lo puede corregir.
+
+## Halación del vidrio y limitador de corriente
+
+Dos efectos del tubo cambian el contraste según la imagen entera: la halación aclara el negro junto a zonas grandes y brillantes (3.5 %), y el limitador de corriente baja toda la imagen cuando la luz media pasa del 47 % del blanco. Ambos están activados por defecto.
+
+### Halación
+
+La luz del fósforo que entra en el vidrio con más del ángulo crítico se refleja entera en la cara de afuera y vuelve a la pantalla en un anillo; el fósforo la devuelve hacia adelante.
+
+```latex
+\theta_c = \arcsin(1/n) = 41.1^\circ\ (n = 1.52),\qquad \rho(\theta) = 2t\tan\theta\\
+f(\rho) = \frac{2\sin\theta\cos\theta\; T^{\,2/\cos\theta}}{2\pi\rho\; d\rho/d\theta}\quad (\theta > \theta_c)\\
+L_{\text{salida}} = \frac{L + h\,(f * L)}{1 + h},\qquad h = 0.035
+```
+
+- **Cantidad h = 3.5 %:** en la prueba de la norma IEC (un cuadro negro chico rodeado de blanco) el límite es 3.5 %; un monitor Sony GDM-F520 de 21" midió 3.88 % y uno monocromo 1.8 % ([informes NIDL](https://web.archive.org/web/2024/https://apps.dtic.mil/sti/tr/pdf/ADA415161.pdf)).
+- **Forma:** anillo que empieza a 0.043 del alto de la imagen (vidrio de \~10 mm en un tubo de 27") y transmisión del vidrio semitintado T = 0.55 por pasada (patentes: 40–50 % oscuro, 50–60 % semitintado, 80–90 % claro). El 80 % de esa luz cae a menos de 0.08 del alto de la imagen.
+- **Normalización:** el blanco lleno no cambia; un negro chico dentro del blanco recibe h / (1 + h), es decir, halación = h.
+- **Cálculo:** sobre una copia reducida de la imagen (80 × 60) con el anillo integrado por celda.
+
+**Validez para teles.** Que el vidrio devuelve luz por reflexión interna está demostrado, pero el 3.5 % y la forma del anillo vienen de monitores: no hay mediciones publicadas de halación en televisores de consumo. El valor puede ser distinto en cada tele según el grosor y el tinte del vidrio, y no está validado para ningún modelo concreto.
+
+### Limitador de corriente (ABL)
+
+La tele mide la corriente media del haz y, si pasa del límite, baja el contraste:
+
+```latex
+I_{\text{media}} \propto \overline{L}\ \ (\text{media de R, G y B}),\qquad g = \min\!\left(1,\ \frac{0.467}{\overline{L}}\right),\qquad 0.467 = \frac{1.4\ \text{mA}}{4\ \text{mA}\times 0.75}
+```
+
+- **Límite 1.4 mA** de corriente media: ejemplo de la [patente de Thomson US 5,313,294](https://patents.google.com/patent/US5313294).
+- **4 mA en el blanco:** corriente de pico de los tubos de televisión (3.5 a 4.0 mA).
+- **0.75:** fracción del tiempo con imagen (el resto es retorno del haz).
+- **Filtro en el tiempo:** constante de 0.1 s (estimada).
+- **Comprobado:** en la pantalla de selección de estrellas de Mario 64 (luz media \~0.8), el fondo pasó de 247 a 195 en valor de píxel; la luz media quedó en 0.51.
+
+**Limitaciones:** la halación usa datos de monitores; un televisor puede diferir. El grosor del vidrio y su tinte cambian el anillo. El limitador depende de cuánta corriente gastaba el blanco con el contraste que tenía cada tele: con contraste bajo actuaba menos. No se modelan el limitador de brillo (que sube el negro) ni el "respiro" de la imagen por la caída de alta tensión.
+
+## Desenfoque del ojo desde el sofá (experimental, fuera del modelo)
+
+El programa trae una opción, apagada por defecto, que agrega el desenfoque del ojo para que cada línea de barrido tenga en tu retina la misma borrosidad que desde el sofá. Usa la dispersión de línea del ojo de [Westheimer (1986)](https://web.stanford.edu/~wandell/data/isetcam/optics/t_opticsImageFormation.html) y la diferencia entre 2.7 minutos de arco por línea (tele de 27" a 2.3 m) y 6.6 (monitor de 16" a 50 cm).
+
+No forma parte del modelo porque iguala el desenfoque por línea y no por ángulo. Desde el sofá la imagen entera ocupaba en el ojo un ángulo 2.4 veces menor; repartir ese desenfoque en una imagen 2.4 veces más grande lo vuelve visible, y se ve más borroso de lo que se veía la tele. Para ver lo mismo que desde el sofá habría que mostrar la imagen al mismo tamaño angular (unas 6" de diagonal a 50 cm). De cerca se ven las líneas y el punto del haz: es lo que había en el tubo cuando uno se acercaba.
+
+## Tiempo: entrelazado, barrido y retraso
+
+En el tiempo, el programa muestra cada campo de 480i en su momento, puede simular el barrido del haz en monitores de 120 Hz o más, y reduce el retraso con una cola de presentación de un cuadro y, opcionalmente, con el adelanto de cuadros.
+
+**480i campo a campo** (PS1, N64 y PS2, activado por defecto): los núcleos entregan cada campo en su posición (modos "bob"), con el haz del alto de una línea del campo. Sin peines al moverse y con el leve temblor de las líneas horizontales finas del 480i real.
+
+**Barrido del haz (F8, experimental, apagado por defecto).** Simulador de Blur Busters y Timothy Lottes (licencia MIT): con K refrescos del monitor por cuadro del juego, cada punto se enciende cuando el haz pasa por su altura y emite durante un tiempo proporcional a su brillo:
+
+```latex
+t_b = y\,K,\qquad \text{luz en el refresco } f_0 = \max\!\big(0,\ \min(t_b + L K g,\ f_0 + 1) - \max(t_b,\ f_0)\big)
+```
+
+Con g = brillo (0.7 por defecto). Si se pierden refrescos el barrido se pausa con el mismo brillo, y cada cierto tiempo hay un período de K + 1 refrescos con la misma potencia de luz (contra la retención de imagen del panel).
+
+**Ritmo y refresco.** Una tele de tubo no tiene refresco propio: sigue los pulsos de sincronía de la señal. La frecuencia la pone la consola (por ejemplo, 60.10 cuadros por segundo la NES y la SNES, 59.92 la Mega Drive, 59.83 la PlayStation en 240p), y el núcleo se la informa al programa. Sin el barrido del haz, el juego corre en tiempo real a esa frecuencia y cada cuadro sale en el refresco más cercano del monitor. Con el barrido, el programa se engancha a un cuadro cada K refrescos (4 en un monitor de 240 Hz) solo si el ritmo medido está dentro de ±0.3 % del juego y se presenta en todos los refrescos; la SNES queda entonces un 0.16 % más lenta. El sonido corrige hasta ±0.5 % y agrega o salta un cuadro si el búfer se vacía o se llena.
+
+**Por qué es experimental: refrescos perdidos.** El barrido supone que cada refresco del monitor dura lo mismo y trae un cuadro nuevo. Si Windows pierde uno, el monitor repite la franja anterior, que recibe luz doble y se ve como un destello. Las pérdidas no vienen del programa: la tarjeta dibuja cada refresco en 0.2 a 1.3 ms de los 4.17 ms que hay a 240 Hz.
+
+Desde la versión 85 el programa no adivina las pérdidas por tiempos: lee en las estadísticas de presentación de DXGI en qué refresco salió cada cuadro. Un refresco perdido suelto no mueve el ciclo y el sonido absorbe la diferencia. Más de 5 en un segundo pausan el barrido 2 s; más de 24 en 2 s lo sueltan hasta cambiar entre ventana y pantalla completa o volver a prender F8. Una lectura suelta de la frecuencia del monitor ya no lo suelta: tiene que estar fuera de rango 3 s seguidos.
+
+| Modo | Juego | Refrescos perdidos cada 10 s |
+| --- | --- | --- |
+| Pantalla completa | Super Nintendo (Donkey Kong Country 2) | 0 a 2; minutos seguidos sin ninguno |
+| Ventana | Super Nintendo (Donkey Kong Country 2) | 11 a 47 |
+| Pantalla completa | PlayStation (Doom), núcleo de 5 a 6 ms por cuadro | unos 10 |
+
+Medido en la RTX 4080 de portátil con panel de 240 Hz y frecuencia fija en el panel de NVIDIA. En pantalla completa los cuadros van directo al monitor; en ventana pasan por el compositor de Windows, que usa la misma tarjeta en cada refresco. Recomendación: pantalla completa y frecuencia fija, sin G-Sync ni FreeSync, que alargan los refrescos tardíos y darían luz distinta a cada franja.
+
+**Retraso.**
+
+| Mecanismo | Qué hace | Efecto |
+| --- | --- | --- |
+| Cola de 1 cuadro (siempre) | Máximo 1 imagen en espera (Windows deja hasta 3) y espera a que haya lugar antes de leer el mando | Hasta \~12 ms menos a 240 Hz |
+| Adelanto de cuadros (F3) | Emula el cuadro real sin mostrarlo, guarda el estado, emula N cuadros más con la misma entrada, muestra el último y vuelve al estado | 16.7 ms (N = 1) o 33.4 ms (N = 2) menos |
+
+Adelanto comprobado con la NES: el cuadro adelantado coincidió con el siguiente normal en 199 de 200 cuadros, con un costo de \~0.6 ms por cuadro. Por defecto: 1 cuadro en NES, Super Nintendo, Mega Drive y PS1; no disponible en N64, PS2 (dibujan con la tarjeta) ni DOS. F4 muestra el "retraso del programa": desde la lectura del mando hasta media pantalla del monitor.
+
+**Limitaciones:** el retraso mostrado no incluye el del mando ni el del panel. El adelanto quita también el retraso propio del juego: responde más rápido que la consola original; con más adelanto que ese retraso aparecen saltos al pulsar. En los núcleos pesados (N64, PS2) la emulación va en un hilo aparte, que suma un cuadro.
+
+## Cámara lenta del haz
+
+El modo de cámara lenta (Ctrl+M) congela un cuadro y lo vuelve a barrer con un reloj propio, de un octavo de línea por segundo a tiempo real, para ver el barrido de trama punto por punto. En tiempo real haría falta un refresco de unos 3.7 MHz para mostrarlo píxel a píxel. Cada punto de la imagen recibe el haz en el momento:
+
+```latex
+t_p = c\,T_f + (v_0 + j)\,T_l + h_0 + x\,T_a
+```
+
+T\_l es la duración de la línea de la consola (63.6 µs en NTSC), T\_a su parte con imagen (ancho / reloj de píxel), h\_0 = 9.4 µs (sincronía y pórtico trasero) más el centrado en los 52.6 µs con imagen, v\_0 = unas 20 líneas de borrado vertical (más el centrado si el juego usa menos de 240) y T\_f el campo. En 480i, c = 0 para las líneas pares y 1 para las impares. La luz de cada fósforo es la de la imagen por su apagado desde t\_p:
+
+**Monitores de PC (DOS, Ctrl+Alt+M).** VGA: línea de 31.78 µs (31.47 kHz, el doble de rápido que la tele) con 25.42 µs de imagen, h₀ = 3.81 µs de sincronía + 1.91 de pórtico trasero, v₀ = 2 + 34 líneas en el modo de 400 (59 en 350, 32 en 480), de la tabla de tiempos de un manual de monitor Sony (CPD-1304). En los modos de 320 × 200 cada fila del juego son dos líneas físicas, barridas una tras otra. IBM 5153 (CGA): 912 medios puntos de 14.318 MHz por línea (63.70 µs), 640 con imagen, h₀ = 192 medios puntos (13.41 µs), 262 líneas por cuadro y v₀ = 38, de los registros estándar del 6845. Los fósforos son P22 también en los monitores (hoja de datos del IBM 8513).
+
+| Fósforo P22 | Composición | Apagado al 10 % | Forma | En líneas |
+| --- | --- | --- | --- | --- |
+| Rojo | Y2O2S:Eu | 850 µs | Exponencial | Unas 13 |
+| Verde | ZnS:Cu,Al,Au | 35 µs | Caída rápida y cola larga | Media línea |
+| Azul | ZnS:Ag | 0.2 µs | Caída rápida y cola larga | Un píxel |
+
+**Cámara de alta velocidad (desde la versión 68):** cada fósforo entrega en un campo la misma luz que en el cuadro normal; lo que cambia es cómo la reparte en el tiempo. La fracción emitida hasta e µs después del paso del haz es la integral normalizada de su curva: C(e) = (1 − e^(−e/τ))/(1 − e^(−P/τ)) para el rojo y C(e) = (1 − 1/(1 + e/τ))/(1 − 1/(1 + P/τ)) para el verde y el azul (P = período del barrido). Cada refresco del monitor muestra C(e) − C(e − D), la luz emitida en su ventana D = velocidad / frecuencia del monitor (16.7 µs de tele con la velocidad de fábrica a 240 Hz). Comprobado: las ventanas de un período suman 1.00000 en los tres fósforos, es decir, el cuadro normal. Antes (hasta la versión 67) cada fósforo empezaba al 100 % y se apagaba con su curva, lo que sumaba rojo : verde : azul = 23 : 1 : 0.006 y exageraba la estela roja. La exposición se puede amplificar (×2 por paso) para ver la estela, y se avisa en pantalla.
+
+```latex
+R(e) = e^{-e/\tau_R},\ \tau_R = \frac{850\ \mu s}{\ln 10};\qquad G, B(e) = \frac{1}{(1 + e/t_0)^2},\ t_0 = \frac{t_{10\%}}{\sqrt{10} - 1}
+```
+
+Detrás del punto queda una estela que termina en rojo. A 5 líneas, el rojo conserva el 42 % y el verde el 0.2 %. La «ayuda visual» (tecla G) deja lo ya dibujado al 20 % para ver la imagen formarse; no es física. El punto real brillaba miles de veces más que el promedio y aquí se muestra con el brillo de la imagen. Las fuentes no siempre dicen si el tiempo es hasta el 10 % o hasta el 37 %, y el rojo va de unos cientos de µs a 1 ms según la mezcla.
+
+**Paso «ojo» y avance del juego.** El paso más rápido expone un campo entero: cada punto recibe exactamente un encendido completo, la imagen no parpadea y el reloj va en tiempo real. En cámara lenta la consola avanza un cuadro cada vez que el barrido termina un campo. Por donde el haz ya pasó se ve el cuadro nuevo; por donde no ha llegado, la cola del anterior. Los dos solo se mezclan en la franja que el haz acaba de recorrer, sobre todo por el rojo, que tarda unos 0.85 ms en bajar al 10 %. Mientras dura la cámara lenta no hay sonido y los mandos no llegan al juego, y los refrescos que presenta de menos no cuentan como perdidos para F8.
+
+**Pausa y lupa (versión 103).** Ctrl+P detiene el juego y deja la imagen con toda la simulación de la tele, sin el barrido de F8; Ctrl+punto avanza un cuadro. La lupa (Ctrl+L) amplía la imagen bajo el ratón 2 a 16 veces. Desde la compilación 114 no agranda los píxeles del monitor: vuelve a calcular la última etapa del tubo (perfil del haz, rejilla, cámara lenta y F8) solo para su cuadrado, con Z veces más píxeles. La rejilla se calcula con P·Z píxeles por terna, así que aparece aunque a tamaño normal no quepa (P < 2.5): una máscara de 1.6 píxeles por terna pasa a 6.4 con la lupa en 4×. Es lo que veía el ojo al acercarse al vidrio, y por eso dentro de la lupa no se aplica el desenfoque del ojo. La señal, el cable y la tele no se recalculan: la lupa lee los mismos resultados que la imagen normal. Con la lupa puesta, F12 guarda también el cuadrado aparte. Monitores de PC (compilación 115): el Sony Multiscan 15sf es Trinitron, con rejilla de apertura de 0.25 mm (franjas, como las teles Trinitron); el IBM 5153 (0.38 mm), el IBM 5154 (0.31 mm), el IBM 8513 y el NEC MultiSync 3D (0.28 mm) tienen máscara de puntos. En estos el paso de la ficha es la distancia en diagonal entre dos puntos del mismo color, y en horizontal da 0.866 de eso (0.28 mm → 0.24 mm; patentes US6342759 y US6486596). Los puntos van en triángulo regular, en filas horizontales cada medio paso, cada uno a p/√3 del siguiente en su fila, con el color rotando de modo que los del mismo color forman triángulos de lado p. Se supone el mismo 60 % de área cubierta que en las franjas. Cada píxel promedia 4 × 4 muestras; la fila se repite cada 3 puntos y el dibujo cada p en vertical, y los dos se redondean a píxeles enteros. Se dibuja cuando las filas de puntos (medio paso) quedan a 2.5 píxeles o más: a tamaño normal no pasa en ninguno de los cuatro (el 5153 tiene 2.9 píxeles por terna en horizontal, pero sus filas quedan a 1.7), así que se ve solo con la lupa. La CGA por compuesto va a una tele y no lleva máscara de monitor.
+
+## Líneas de barrido
+
+Las líneas de barrido no son un efecto añadido: salen solas del perfil vertical del punto medido. Cada línea es un trazo del haz con perfil gaussiano que conserva la energía. Donde la imagen es oscura, el punto es chico y quedan huecos entre líneas. Donde es clara, el punto crece (potencia 3/8 de la corriente, por la carga espacial) y los tapa. Por eso las líneas se ven más en lo oscuro que en lo claro, y por eso dependen del tubo: un punto más grande respecto del paso entre líneas las borra.
+
+Ensanchar el punto para tapar las líneas cuesta resolución vertical. Es el compromiso de diseño que documentó la BBC ([monográfico 45, 1962](https://worldradiohistory.com/UK/BBC/BBC-Technical/BBC-Monograph/bbc-monograph-45-OCR.pdf)) y el modelo no lo elige: usa el punto medido.
+
+## Supuestos, limitaciones y fuentes
+
+Los datos más firmes son los relojes de las consolas, la señal de la NES, los ejes del decodificador Sony, los tamaños de punto y la halación medida; los más débiles son el mínimo del punto, la magnitud del SVM y la constante de tiempo del limitador.
+
+| Valor | Tipo | Margen o comentario |
+| --- | --- | --- |
+| Relojes y fases de las consolas | Documentado | Exacto (NTSC) |
+| Voltajes de la NES | Medido (nesdev) | Exacto; verificado con el decodificador de referencia |
+| Ejes del decodificador | Hojas de datos de cada chip | Siete chips; la WEGA, medida con fotos |
+| Realce +1 dB en 2.5 MHz | Hoja de datos | f0 de fábrica no documentado |
+| Trampa ±0.31 MHz | Patente de RCA | Varía por modelo |
+| Tamaño del punto | Patente de RCA (medido) | ±20 % por la duda de 1 o 3 cañones |
+| Crecimiento con potencia 3/8 | Ley de carga espacial | El mínimo del 35 % es estimado |
+| SVM 0.07–0.20 µs (0.12 por defecto) | Dos patentes | Orden de magnitud |
+| Trampa del SVM −6 dB | Patente de Philips | Ancho aproximado |
+| Halación 3.5 % | Norma IEC y mediciones NIDL | Medida en monitores |
+| Anillo de halación | Física del vidrio | Grosor 10 mm y tinte 55 % supuestos |
+| Limitador 0.467 | Patentes | Depende del contraste de cada tele; 0.1 s estimado |
+| Fósforos SMPTE C | Norma | Los japoneses no están medidos |
+| Peines de 2 y 3 líneas | Matemática del filtro | Peor caso: sin la parte adaptable |
+| Color 0.8 MHz (consumo) y 1.3 MHz (estudio) | Hoja de datos y fotos de una WEGA | Los 1.3 MHz de los monitores son un supuesto |
+| Bordes del chip de video de la SNES de 2 chips | Una medición con osciloscopio | Una sola consola; no dice dónde se midió |
+| Apagado de los fósforos | Tablas de fósforos P22 | Rojo de 0.3 a 1 ms según la mezcla |
+| Saturn: 427 puntos por línea en 320 | Tablas de la comunidad | Solo afecta a la fase del color |
+
+**Fuera del modelo:** PAL; las fallas de RF sin mediciones (pérdida de sincronía, apagado del color, barras del modulador, batido de 920 kHz al desafinar); la parte adaptable de los peines; máscara de puntos y máscaras demasiado finas para la pantalla, fuera de la lupa; geometría, convergencia y enfoque en los bordes (imperfecciones del tubo, dejadas fuera a propósito); persistencia de los fósforos fuera de la cámara lenta; codificadores reales de cada consola, salvo las trampas de la Mega Drive, la Saturn y la PlayStation y los bordes del chip de la SNES de 2 chips; adaptación cromática para jugar con luz.
+
+**Monitor recomendado:** brillo de unos 100 a 150 cd/m² (25 % en el Predator Helios 16, panel IPS de \~520 cd/m²), sin luz nocturna ni brillo automático, perfil sRGB, cuarto con poca luz.
+
+### Proyectos relacionados
+
+Retro Perceptual no es el único proyecto que reconstruye el CRT desde la física, y ninguna pieza suelta es nueva: lo propio es la cadena completa con datos de cada consola y de cada tele dentro de un solo programa, y la cámara lenta del haz, que vuelve a barrer el cuadro punto por punto con los tiempos de línea reales de cada consola y el decaimiento medido de cada fósforo.
+
+- [crt-beans](https://forums.libretro.com/t/crt-beans-feedback-and-updates/44500), shader para RetroArch: también barre un punto cuyo brillo y ancho siguen a la señal limitada en banda, conserva el brillo de la imagen y tiene máscaras que redistribuyen la luz sin cambiar el promedio. Se concentra en el raster y la pantalla, no en los circuitos de cada tele.
+- [Simulador de barrido CRT de Blur Busters](https://github.com/blurbusters/crt-beam-simulator) (Mark Rejhon y Timothy Lottes): el algoritmo del barrido del haz (F8), usado con su licencia MIT.
+- Decodificadores y paletas de [nesdev](https://www.nesdev.org/): la señal de la NES y su decodificador de referencia.
+
+Comparación pendiente: el mismo patrón (240p Test Suite) por crt-beans y por Retro Perceptual, sin máscara ni filtros, para medir cómo crece el punto con el brillo en cada uno.
+
+### Fuentes
+
+- [nesdev: NTSC video](https://www.nesdev.org/wiki/NTSC_video) — señal de la NES y decodificador de referencia
+- [Sega Retro: Mega Drive, especificaciones técnicas](https://segaretro.org/Sega_Mega_Drive/Technical_specifications) y [Raddad772: Genesis VDP](https://raddad772.github.io/2024/07/21/genesis-vdp-pt-3.html) — 3420 ciclos por línea
+- [Sony CXA2025AS, hoja de datos](https://www.alldatasheet.com/datasheet-pdf/pdf/46738/SONY/CXA2025AS.html) — ejes de demodulación, nitidez, trampa, salida de SVM
+- [Foro de libretro: ejes de los chips de consumo](https://forums.libretro.com/t/dogways-grading-shader-slang/27148?page=28)
+- [RCA EP0443582](https://patents.google.com/patent/EP0443582A2/en) — tamaño del punto en un tubo de 27"
+- [US 5,814,930](https://patents.google.com/patent/US5814930A/en) — punto con poca corriente y moiré
+- [Morrell, RCA, Color Television Picture Tubes (1974)](https://www.worldradiohistory.com/BOOKSHELF-ARH/Color-Television-Picture-Tubes-Supplement-1-Morrell-1974.pdf) — corriente y tamaño del punto
+- [US 4,641,195](https://patents.google.com/patent/US4641195A/en), [US 5,600,381](https://patents.google.com/patent/US5600381), [US 5,619,279](https://patents.google.com/patent/US5619279A/en) — modulación de velocidad y su trampa
+- [Thomson 29DF45E (sensibilidad de la bobina SVM)](https://obsoletetellyemuseum.blogspot.com/2011/02/thomson-29df45e-scenium-chassis-icc20_2452.html), [US 7,012,360](https://patents.google.com/patent/US7012360B2/en) — corriente de prueba
+- [US 5,313,294](https://patents.google.com/patent/US5313294) — limitador de corriente; [US 4,514,659](https://patents.justia.com/patent/4514659) — corriente de pico de los tubos de TV
+- [NIDL: Sony GDM-F520](https://web.archive.org/web/2024/https://apps.dtic.mil/sti/tr/pdf/ADA415161.pdf) y [NIDL: Clinton DS2100HB](https://web.archive.org/web/20181030135929/http://www.dtic.mil/dtic/tr/fulltext/u2/a406951.pdf) — halación medida
+- [US 6,639,346](https://patents.google.com/patent/US6639346B2/en) — transmisión del vidrio
+- [Westheimer, curso de Stanford (Wandell)](https://web.stanford.edu/~wandell/data/isetcam/optics/t_opticsImageFormation.html) — dispersión de línea del ojo
+- [LaptopMedia: Predator Helios 16](https://laptopmedia.com/review/acer-predator-helios-16-ph16-71-review-liquid-metal-meets-a-huge-power-draw/p3/) — brillo medido del panel
+
+* [crtdatabase: Sony KV-32S45](https://crtdatabase.com/crts/sony/sony-kv-32s45) (puntos de los peines de 2 líneas en 240p)
+* [crtdatabase: Sony KV-27S25](https://crtdatabase.com/crts/sony/sony-kv-27s25) y [Sony KV-20V80](https://crtdatabase.com/crts/sony/sony-kv-20v80) (junglas y separadores)
+* [Sony, manual de servicio KV-32FV16 / KV-36FS12](https://manualmachine.com/sony/kv32fv16/8526490-schematic) (peines de 3 líneas y 3D, modo 16:9 de las FV)
+* [Hoja de datos NTE7150](https://web.archive.org/web/2023/https://www.nteinc.com/specs/7100to7199/pdf/nte7150.pdf) (ancho de banda de demodulación del color; copia del Internet Archive, NTE cerró en 2024)
+* [RetroRGB: comparación de versiones de la SNES](https://www.retrorgb.com/?p=968) y [shmups: mod del filtro de la SNES 2-CHIP](https://shmups.system11.org/viewtopic.php?p=1373128)
+* [nesdev: diferencias entre versiones de la SNES](https://snes.nesdev.org/wiki/Version_differences)
+* [ePanorama: tiempos de apagado de los fósforos](https://www.epanorama.net/documents/video/phosphor_decay.html) y [fósforos de tubos de color (tabla de Nichia)](https://curtpalme.com/forum_archived/CRT%20Phosphors.pdf)

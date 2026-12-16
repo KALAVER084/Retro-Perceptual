@@ -1,0 +1,14 @@
+diff --git a/mupen64plus-video-angrylion/n64video/rdp/dither.c b/mupen64plus-video-angrylion/n64video/rdp/dither.c
+index dcef0ec..663abb9 100644
+--- a/mupen64plus-video-angrylion/n64video/rdp/dither.c
++++ b/mupen64plus-video-angrylion/n64video/rdp/dither.c
+@@ -67,6 +67,9 @@ static STRICTINLINE void get_dither_noise(uint32_t wid, int x, int y, int* cdith
+     if (!state[wid].other_modes.f.getditherlevel)
+         state[wid].noise = ((irand(&state[wid].rseed) & 7) << 6) | 0x20;
+ 
++    /* Retro Perceptual: al escalar, el patrón de tramado se toma del píxel nativo, como en la consola;
++     * así el promedio de los subpíxeles lo conserva en vez de borrarlo */
++    x >>= al_scale_log2; y >>= al_scale_log2;
+     y >>= state[wid].scfield;
+ 
+     int dithindex;

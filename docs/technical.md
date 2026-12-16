@@ -1,0 +1,703 @@
+# Retro Perceptual: technical document
+
+Version 1.0.0-beta.1 · December 2026 · [En español](tecnico.md)
+
+## Summary and processing chain
+
+Retro Perceptual (version 1.0.0-beta.1) reproduces the physical chain that formed the picture on a CRT TV or monitor: it generates each console's electrical signal, passes it through the cable and the TV's circuits, and draws it with a measured electron beam. Every stage has an equation, a source or a stated assumption. The versions cited in the text ("since version 52") are build numbers; 1.0.0-beta.1 is build 115.
+
+Processing happens per native console pixel, in signal samples, and only at the end is it brought to the monitor's pixels. The stages, in order:
+
+1. **Console:** each pixel becomes a signal with that console's real pixel clock and color phase (composite), or Y/C (S-Video) or RGB.
+2. **Cable and separator:** the TV separates luma and chroma with a notch filter or a comb filter.
+3. **Decoder:** luma and chroma filters, aperture correction (peaking), demodulation with the TV chip's axes, black level, tube curve (gamma).
+4. **Beam:** Gaussian spot of measured size that grows with current, scan velocity modulation (SVM), scanlines that come from the spot's height.
+5. **Tube:** the tube's phosphors and white, glass halation, beam current limiter.
+6. **Time:** field by field in 480i, optional beam scan, minimum lag and run-ahead.
+
+Each stage takes the previous stage's output.
+
+Units used throughout the document: fsc = 3.579545 MHz (NTSC subcarrier); "line" = spacing between lines of a 240-line field; L = linear light with white = 1.
+
+## Each console's signal
+
+Each console is modeled with its pixel clock and with how many subcarrier cycles fit in a line and in a frame; that gives the color phase at each sample, and the phase gives the dot crawl and the color fringes.
+
+**Subcarrier phase** at sample k of line ℓ, with spc = samples per color cycle, s = advance per line (fractional part of the cycles per line) and φ = frame phase:
+
+```latex
+\phi(k,\ell) = 2\pi\left(\frac{k}{\mathrm{spc}} + \ell\, s + \varphi_{\text{frame}}\right)
+```
+
+**Composite encoding** (consoles with internal RGB), with the standard matrix:
+
+```latex
+Y = 0.299R + 0.587G + 0.114B,\quad U = 0.492(B-Y),\quad V = 0.877(R-Y)\\
+S = Y + U\sin\phi + V\cos\phi
+```
+
+8 samples per native pixel are used (4 or 2 in wide modes); in 480i each row belongs to its field.
+
+| Console | Pixel clock | Cycles per line → advance s | Phase per frame | Source or assumption |
+| --- | --- | --- | --- | --- |
+| Super Nintendo | 1.5 fsc (3.0 in hi-res) | 1364/6 = 227.33 → 1/3 | alternates 0 and 1/3 (short line every 2 frames) | PPU timing (4 master cycles fewer on line 240) |
+| NES | 1.5 fsc (8 color-clock steps per pixel, 12 per cycle) | 341 dots = 227⅓ → 1/3 | alternates 0 and 2/3 | [nesdev: NTSC video](https://www.nesdev.org/wiki/NTSC_video) |
+| Mega Drive / Master System | 1.875 fsc (320 mode) or 1.5 fsc (256 mode and SMS) | 3420 master cycles / 15 = 228 → 0 | 0 (fixed) | [Technical sheet and gendev forum](https://segaretro.org/Sega_Mega_Drive/Technical_specifications) |
+| PlayStation | 15 / mode divider (4 to 10) × fsc | 3413 / 15 = 227.53 → 0.533 | 263 × 0.533 per frame | Video clock 53.69 MHz = 15 fsc |
+| Nintendo 64 | 3.4 fsc (640) or 1.7 fsc (320) | 227.5 → 1/2 | 1/2 | Video clock 48.68 MHz = 13.6 fsc, one dot every 4 |
+| PlayStation 2 | width × 54/2560 MHz | 3432 / 15.09 = 227.5 → 1/2 | 1/2 (0.75 in 480i) | GS clock 54 MHz (4 × 13.5 MHz) |
+| PC with CGA | 4 fsc (half dot of 14.318 MHz) | 228 → 0 | 0, decoder locked to the CGA burst | reenigne's measured model (the one in DOSBox) |
+| Sega Saturn | 2 fsc (352 mode) or 1.875 fsc (320 mode); double in 704 and 640 | 455 dots = 227.5 → 1/2 (352); 427 dots = 227.73 → 0.733 (320) | 263 × s per frame: 1/2 (352) or 0.87 (320) | Video clocks 28.636 MHz (8 fsc) and 26.847 MHz (7.5 fsc), one dot every 4; 427 dots per line in 320, from community timing tables |
+| GameCube | width × 13.5/640 MHz (3.77 fsc native) | 858 samples = 227.5 → 1/2 | 1/2 (0.75 in 480i) | Standard video sampling rate, 13.5 MHz |
+
+**NES:** the console has no RGB. The FCEUmm core delivers the color number (hue 0–15, level 0–3, 3 emphasis bits) and the program generates the 2C02 chip's square wave with nesdev's measured voltages, normalized with black at 0.312 V and white at 1.100 V:
+
+| Level | Low | High | Low with emphasis | High with emphasis |
+| --- | --- | --- | --- | --- |
+| 0 | −0.107 | 0.386 | −0.152 | 0.239 |
+| 1 | 0.000 | 0.670 | −0.071 | 0.462 |
+| 2 | 0.305 | 1.000 | 0.173 | 0.741 |
+| 3 | 0.721 | 1.000 | 0.508 | 0.741 |
+
+The wave is high when frac(x + hue/12 + 1/24) < 0.5 (hue 0 always high; 13–15 always low; 14–15 at level 1). The color burst is hue 8: the decoder rotates 75° so it lands at 180°. Verified: the 12 hues match nesdev's reference decoder (30° per hue).
+
+**Automatic color control (ACC), from version 64:** the TV sets chroma gain so the color burst, after filtering (fundamental only), measures 40 IRE. The NES burst is a square wave from 0.148 to 0.524 V: its fundamental is 0.376 × 4/π = 0.479 V p-p, or 0.608 in black-to-white units (0.312 to 1.100 V). A standard burst is 40/92.5 = 0.432 in those units (black at 7.5 IRE, white at 100), so NES chroma is multiplied by 0.432/0.608 = 0.712 on composite, S-Video, RGB and raw pixels. nesdev's reference decoder normalizes with fixed voltages and leaves this correction optional (and computes it on the square wave, not its fundamental). Stated assumption: the TV's contrast takes NES white to 1; if the TV scaled luma by sync, the gain would differ (0.60). To be checked against photos of a real TV.
+
+**Units audit (version 64):** with SMPTE 75 % bars, the encoder gives the standard's luma and chroma p-p within 0.05 IRE, and phases within 0.6° (coefficient rounding). The 16 NES voltages match nesdev within 0.0004. All 18 shaders are compiled before each release with DXC, Microsoft's compiler, under HLSL 2018 rules (the same as FXC).
+
+**2-chip and 1CHIP Super Nintendo.** On the SHVC-CPU-01 board there are no filter capacitors between the video chip (S-PPU2) and the encoder: only two follower transistors per color. The slow part is the chip's own output. An oscilloscope measurement of an unmodified SHVC-CPU-01 gives about 100 ns rise and 250 ns fall (10 to 90 %); single-chip boards, about 20 ns. A pixel lasts 186 ns. The program models it per color, before the encoder, as a first-order response with one constant for rising and another for falling:
+
+```latex
+o_{k} = o_{k-1} + (c_k - o_{k-1})\,\bigl(1 - e^{-\Delta t/\tau}\bigr),\qquad \tau = \begin{cases} 100/2.197\ \mathrm{ns} & c_k > o_{k-1} \\ 250/2.197\ \mathrm{ns} & c_k \le o_{k-1} \end{cases}
+```
+
+A white pixel on black leaves 20 % in the next one. Measured on the program's screenshots, falling edges soften by 16 to 20 % and rising edges by 11 %. The "1-chip Super Nintendo" checkbox removes this trail. The 1CHIP's encoder has no published data: the 2-chip one is used.
+
+**Sega Saturn.** Sony CXA1645M encoder; over composite, with a luma trap (see below). At 352 wide the clock is exactly 2 fsc: a one-pixel dither falls on the subcarrier and comes out as a fixed color, with no rainbow. At 320 (1.875 fsc, like the Mega Drive in 320) the dither makes rainbows.
+
+**CXA1645 trap (Saturn and PlayStation, composite).** The [datasheet](https://wiki.console5.com/tw/images/2/2f/CXA1645P-M.pdf) requires, when the composite output is used, a capacitor or a capacitor and an inductor in series from the YTRAP pin (17) to ground; it does not affect the S-Video Y output. Recommended NTSC values: L = 68 µH, C = 28 pF. With the pin's 1.5 kΩ input resistance:
+
+```latex
+H(f) = \frac{jX}{R_s + jX},\qquad X = 2\pi f L - \frac{1}{2\pi f C},\qquad R_s = 1.5\ \mathrm{k\Omega}
+```
+
+| Frequency | 1 MHz | 2 MHz | 3 MHz | 3.58 MHz | 5 MHz |
+| --- | --- | --- | --- | --- | --- |
+| Luma | −0.3 dB | −2.0 dB | −8.4 dB | −28 dB | −5.1 dB |
+
+Assumption: Sega and Sony fitted the recommended values (the schematics could not be read). Later PlayStations use the CXA2075, with an internal trap whose response is not published: the same one is used. Up to version 50 this document said the Saturn had no trap; that holds only for S-Video.
+
+**Each console's encoder, over composite:**
+
+| Console | Encoder | Luma trap | In the model |
+| --- | --- | --- | --- |
+| Mega Drive 1 | Sony CXA1145 | Board's parallel LC (100 µH, 18 pF) | Yes, fitted to a real capture |
+| Mega Drive 2 | CXA1145, CXA1645, KA2195 or MB3514 by revision | Depends on the board | Model 1's is used |
+| Saturn, PlayStation | Sony CXA1645 (later PS1: CXA2075) | Series LC on the YTRAP pin | Yes, Sony's recommended values (assumption) |
+| Nintendo 64 (NUS-CPU-01 to 04) | Rohm BA7242F (ENC-NUS) | The chip has no trap pin | No trap |
+| Super Nintendo | Nintendo S-ENC (BA6592F) | Not documented | No trap (matches the WEGA photos) |
+| PS2, GameCube, later N64 | Custom chips with no public datasheet | Unknown | No trap |
+
+**GameCube.** The video interface outputs samples at 13.5 MHz, 858 per line. It is treated like the PS2: phase inverted every line, 4:3 picture (or 16:9 with the TV's mode, see "Beam spot").
+
+**Internal resolution (PS1, N64, PS2):** the console draws at 2× or 4× and each X×X block is averaged into one native pixel before the cable; 4×4 dithering is applied at native scale (PS1 via a core option, N64 with a patch to Angrylion, PS2 "Unscaled").
+
+**Limitations:** NTSC only; each console's encoder is treated as ideal, except for the luma traps in the table above (for the Mega Drive 1 the board's LC trap is modeled, not the internal response of the CXA1145, which its blurry composite is blamed on); visible width and borders depend on what each core delivers.
+
+**Atari 2600 (since version 56).** The video chip (TIA) generates the signal directly, with a fifteen-angle digital phase shifter for color. Each dot lasts one color clock (3.579545 MHz) and each line is exactly 228 clocks, so the phase advances neither per line nor per frame: color dots stay still. The console only had an RF output, with the modulator inside, and the program starts that way. The core (Stella) delivers each dot twice (320 wide) with its standard palette, which the chain re-encodes. Stella's NTSC filter and frame blending are turned off, because P22 decays in milliseconds and does not blend one frame into the next.
+
+**Dreamcast (since version 56).** It output composite, S-Video or RGB at 15 kHz, and VGA at 31 kHz. The model uses the TV output at 480i. No encoder data is published, so there is no luma trap, and its clock is taken as the standard video sampling rate (13.5 MHz for 640 dots, 227.5 color cycles per line), as on the GameCube. The TV profile is the late-90s one: comb, velocity modulation and the improved gun.
+
+**Arcade (since version 56).** Cabinets did not use a TV but a 15 kHz RGB monitor. The Wells-Gardner K7000 is used, the most common one in the late 80s. According to the maker's manual it has P22 phosphor, 15.1 to 16.8 kHz, 12 MHz typical bandwidth (-3 dB) and a rise time under 50 ns. Since it only has an RGB input, there is no color separator, peaking or velocity modulation.
+
+Vertical games look as in the cabinet: the monitor was mounted turned inside it, so the tube image is rotated on screen and scanlines run vertically.
+
+Arcade assumptions:
+
+- The beam spot is the one measured on a TV, because arcade tubes were TV tubes.
+- The picture fills the 52.6 µs visible line, because the core does not report each board's pixel clock (CPS-2: 8 MHz for 384 dots; Neo Geo: 6 MHz for 320).
+
+**PC Engine / TurboGrafx-16 (since version 57).** The video chip (HuC6260) counts 1365 cycles of a 21.477 MHz master clock per line, that is 227.5 color cycles, so the phase inverts every line. It outputs dots at 5.37, 7.16 or 10.74 MHz (1.5, 2 or 3 times the subcarrier). With 262-line frames, the phase repeats every frame. The TurboGrafx-16 only had an RF output, and it starts that way. The core delivers the chip's RGB palette and the chain does the encoding.
+
+**Sega 32X (since version 57).** It follows Mega Drive timing. The 32X mixes its picture with the console's RGB and sends it through its own encoder, a custom Rohm part with no datasheet, so there is no luma trap.
+
+**Commodore 64 (since version 57).** The NTSC VIC-II has an 8.18 MHz dot clock (16/7 of the subcarrier), 520 dots per line (227.5 color cycles) and 263 lines, so the phase moves half a cycle per frame. Besides RF and composite, it had separate luma and chroma for the 1702 monitor, equivalent to S-Video. It starts on RF.
+
+**Naomi and Atomiswave (since version 57).** They run on the same core as the Dreamcast. Naomi outputs 640 × 480 progressive at 31 kHz, and its DIP switch 1 picks 15 or 31 kHz. The Naomi Universal cabinet had a 29" 31 kHz monitor. The spot is computed as for PC monitors: FWHM = 1.3 × pixel pitch.
+
+Naomi assumptions:
+
+- Monitor bandwidth: 30 MHz.
+- Visible area: 520 × 390 mm.
+- Timing: VGA's (25.175 MHz).
+
+## Cable and luma/chroma separation
+
+With composite, luma and chroma travel mixed and the TV separates them; how it separates them decides how much dot crawl and how many color fringes show. With S-Video they arrive separate (Y and C) and with RGB the three colors arrive directly: there is no separator or decoder.
+
+**Notch filter (TVs from the NES, Mega Drive and Super Nintendo era).** Chroma is taken with a 2 to 4 MHz band-pass centered at 3.0 MHz (gain 1 at fsc). Only a narrow ±0.31 MHz trap around fsc is removed from luma (width taken from an RCA patent):
+
+```latex
+C = \mathrm{BP}_{2\text{–}4\,\mathrm{MHz}}(S),\qquad Y = S - \mathrm{BP}_{\pm 0.31\,\mathrm{MHz}}(S)
+```
+
+What the trap lets through of the chroma sidebands stays in luma: those are the dot-crawl dots on edges. The band-passes are Gaussians modulated at fsc (σ = 0.1325 / width in µs, −3 dB cutoff at ±width).
+
+**2-line comb filter (high-end 90s TVs).** Chroma comes from the difference with the previous line of the same field:
+
+```latex
+C = \tfrac12\left(S_\ell - S_{\ell-1}\right),\qquad Y = S - C,\qquad g = \tfrac12\left(1 - e^{-i2\pi s}\right)
+```
+
+The reference burst goes through the same filter, so the TV locks to the rotated color: the demodulator compensates the rotation arg(g) and the gain 1/|g|. What remains of the chroma in luma is |cos(π s)| of its amplitude.
+
+**3-line comb filter (2000s TVs, such as the Sony WEGA FS).** It uses the line above and below; its gain is real, with no phase rotation:
+
+```latex
+C = \tfrac{1}{4}\,(2S_n - S_{n-1} - S_{n+1}),\qquad \text{chroma left in luma} = \tfrac{1}{2}\,(1 + \cos 2\pi s)
+```
+
+| Console | Advance s | Chroma in luma, 2-line comb | 3-line comb | Separator |
+| --- | --- | --- | --- | --- |
+| N64, PS2, GameCube, Saturn at 352 | 1/2 | 0 % | 0 % | The chosen TV's |
+| PlayStation | 0.533 | 10 % | 1 % | The chosen TV's |
+| Saturn at 320 | 0.733 | 67 % | 45 % | The chosen TV's |
+| Super Nintendo, NES | 1/3 | 50 % | 25 % | The chosen TV's |
+| Mega Drive, CGA | 0 | 100 % (the comb would erase the color) | 100 % | Notch, no option |
+
+The separator is set by the chosen TV profile ("TV profiles" section). Since version 38 the Super Nintendo and NES go through the TV's comb: [crtdatabase](https://crtdatabase.com/crts/sony/sony-kv-32s45) documents many dots with 2-line combs in 240p over composite. The Mega Drive stays on the notch: its phase repeats every line and an adaptive comb falls back to its notch. Real combs were adaptive and their logic is not published, so the model is the worst case.
+
+Compared with photos of a Sony WEGA KV-27FS210 with a 1CHIP SNES, the separator (notch, 2-line or 3-line comb) barely changes the grass rainbow in Super Ghouls'n Ghosts: the remaining excess came from the chroma bandwidth (below).
+
+**Receiver bandwidths.** Luma 4.2 MHz; chroma 0.8 MHz on consumer TVs and 1.3 MHz on PVM and BVM monitors, each with two cascaded RC stages (causal response, which smears in the scan direction, with the mean delay compensated):
+
+```latex
+h(t) = \frac{t}{\tau^2}e^{-t/\tau},\qquad f_c = \frac{0.6436}{2\pi\tau}
+```
+
+0.8 MHz is the typical chroma demodulation bandwidth in a [jungle chip datasheet, the NTE7150](https://web.archive.org/web/2023/https://www.nteinc.com/specs/7100to7199/pdf/nte7150.pdf) (0.5 to 1.5 MHz). With photos of the WEGA over S-Video, the fine color in the grass relative to RGB was ×0.8 on the real TV; at 1.3 MHz the program gave ×1.1 and at 0.8 MHz it gives ×0.84. That a studio monitor passes 1.3 MHz is an assumption.
+
+**Limitations:** over RF the channel band and snow are modeled (next section), but not sync loss, color killing or some modulators' bars; the adaptive part of the combs is not there (worst case); the 4.2 MHz luma is the standard's and the 0.8 MHz chroma is a datasheet's typical value, not a measured receiver.
+
+## RF connection (antenna or coax)
+
+Since version 52 the cable can be RF: the console's composite goes through its RF modulator and into the TV's antenna input, on channel 3 or 4 (1 or 2 in Japan). Before the Y/C separator, the program applies two things that have data behind them: the channel band and the snow.
+
+**Channel band.** RF modulators limit the video input to 4.2 MHz, with a ±1 to 1.5 dB response. In the TV, the Nyquist slope of the intermediate-frequency (IF) filter leaves the video flat after demodulation, and the sound trap cuts at 4.5 MHz. The Philips TDA9885 demodulator gives -3 dB at 3.95 MHz with its 4.5 MHz trap. Response used, linear phase because TVs equalized the IF filter's group delay:
+
+```latex
+H(f) = \begin{cases} 1 & f < 3.8\ \mathrm{MHz} \\ \cos\!\left(\dfrac{\pi}{2}\,\dfrac{f - 3.8}{0.8}\right) & 3.8 \le f \le 4.6\ \mathrm{MHz} \\ 0 & f > 4.6\ \mathrm{MHz} \end{cases}
+```
+
+Measured on the program's filter (Hann window): 0 dB up to 3.58 MHz, -1.5 dB at 4.08 MHz (upper edge of the color), -3.1 dB at 4.2 MHz and -14 dB at 4.5 MHz.
+
+**Snow.** It is the receiver's white noise. It is added before the channel filter, generated anew every frame, and goes through the TV's separator, so it also dirties the color. Its level is set as an RF carrier-to-noise ratio. The four values are the ones TASO associated with its picture-quality grades, kept here only as a reference for what reception each one matched:
+
+| Grade | RF | Video | RMS noise (white = 1) |
+| --- | --- | --- | --- |
+| Excellent: no perceptible snow | 45 dB | 41 dB | 0.0089 |
+| Fine: snow just perceptible | 35 dB | 31 dB | 0.028 |
+| Passable | 29 dB | 25 dB | 0.056 |
+| Marginal | 25 dB | 21 dB | 0.089 |
+
+Video S/N (blanking to white against RMS noise) is taken 4 dB below the RF figure, from the equivalence in Jerrold's CATV handbook (39 dB video ≈ 43 dB RF). With σ the per-sample noise and h the channel filter:
+
+```latex
+\sigma_{\text{video}} = 10^{-S/N/20} = \sigma\,\sqrt{\textstyle\sum_n h_n^2}
+```
+
+The default is the excellent grade: a console on a short coax. Commercial modulators give 40 to 60 dB of video S/N, and the FCC asks cable systems for 43 dB between carrier and noise.
+
+**What is not modeled, and why.**
+
+- **Color saturation.** The IF filter lowers the color subcarrier by 0.9 dB (EPCOS M3654K) to 2.4 dB (EPCOS M3568M). But it lowers the reference burst equally, and the TV's automatic color control makes up for it.
+- **920 kHz beat.** It is the 4.5 MHz sound against the 3.58 MHz color. Demodulator datasheets measure it with the sound 10 to 24 dB under the picture carrier, and give it 40 to 64 dB under the color: NJM2542 40 dB typical; Philips TDA9808, 64 dB. The beat grows with the sound level. With a real modulator's (about 15 dB under the picture) and the IF sound trap (24 to 43 dB more), it ends up about 60 to 80 dB under the color: invisible. It showed when fine tuning was off toward the sound, which is not modeled.
+- **Sync loss, color killer and jail bars.** Sync loss and the color killer at very weak signal, and some modulators' vertical bars, are not modeled: I found no measurements.
+
+## Color decoding
+
+The TV demodulates U and V with the burst's phase and converts them to RGB with its chip's axes; by default the Sony CXA2025AS's are used with the US axis, which is what TVs in the Americas had.
+
+**Demodulation** (with the comb's rotation where it applies):
+
+```latex
+U = 2C\sin(\phi + \theta_{\text{comb}}),\qquad V = 2C\cos(\phi + \theta_{\text{comb}})
+```
+
+**RGB matrix.** Each color difference is demodulated on an axis of angle α and gain g relative to B−Y (which equals 2.032 times U):
+
+```latex
+(X - Y) = g \cdot 2.032\,(U\cos\alpha + V\sin\alpha)
+```
+
+| Decoder | R−Y | G−Y | B−Y | Source |
+| --- | --- | --- | --- | --- |
+| NTSC standard | 90° × 0.56 (1.140 V) | −0.395 U − 0.581 V | 0° × 1 (2.032 U) | Studio matrix |
+| Sony CXA2025AS, Japan | 95° × 0.78 | 240° × 0.30 | 0° × 1 | [Sony CXA2025AS](https://www.alldatasheet.com/datasheet-pdf/pdf/46738/SONY/CXA2025AS.html), AXIS register = 0 |
+| Sony CXA2025AS, US | 112° × 0.83 | 252° × 0.30 | 0° × 1 | Sony CXA2025AS, AXIS register = 1 |
+| Sanyo LA7610 / 7615 / 7625 | 104° × 0.90 | −122° × 0.30 | 0° × 1 | Sanyo datasheet |
+| Philips TDA837x / 884x, US matrix | 100°, B−Y gain | 235° × 0.30 / 1.14 | −10° × 1 | Philips datasheet (MAT = 1) |
+| Sanyo LA76814 | 105° × 0.90 | −118° × 0.30 | 0° × 1 | Sanyo datasheet |
+| Panasonic AN5308NK | 88° × 0.56 | −0.509 (R−Y) − 0.194 (B−Y) | −2.5° × 1 | Panasonic datasheet |
+
+Common rule: B−Y with the standard's gain (2.032 U); the other axes relative to it, per each datasheet.
+
+Check: the sky in Super Mario Bros. (NES color $22) comes out A679FF with the standard and 5F91FF with the US axis, nearly equal to the blue of palettes captured from real consoles (5C94FC).
+
+**Black at 7.5 IRE (off by default since version 38.5).** The US standard put black at 7.5 IRE and a TV calibrated for broadcasts expected it there; consoles output it at 0 IRE, so with the checkbox on everything below sinks:
+
+```latex
+v' = \frac{v - 0.075}{1 - 0.075}
+```
+
+At home the brightness knob was set by eye, and games were designed in Japan, where TVs have no such step. So the factory value treats the console's black as black. Measured with Super Ghouls'n Ghosts against a photo of a real WEGA, each area as a fraction of white:
+
+| Area | With 7.5 IRE | Without 7.5 IRE | Real TV |
+| --- | --- | --- | --- |
+| Dirt | 52 % | 64 % | 68 % |
+| Big trunk | 35 % | 48 % | 60 % |
+| Background trees | 5 % | 10 % | 27 % |
+
+The remaining difference in the very dark areas is attributed mostly to the camera, which lifts shadows.
+
+**Tube curve:** L = max(v', 0)^γ with γ = 2.4 (adjustable from 2.0 to 2.8).
+
+**Limitations:** seven specific chips; other brands used similar but not identical axes. The skin-tone correction some chips had is not modeled. In photos of a WEGA, all color came out rotated about 12° toward red over S-Video; it is not applied because its origin (tint, chip or the 1CHIP SNES's encoder) cannot be separated.
+
+**Tint knob (since version 53).** Every NTSC TV had a tint control to fix skin tones. The circuit shifts the phase of the demodulator's 3.58 MHz reference, which amounts to rotating the (U, V) vector around gray, before the chip's matrix:
+
+```latex
+\begin{pmatrix} U' \\ V' \end{pmatrix} = \begin{pmatrix} \cos\theta & -\sin\theta \\ \sin\theta & \cos\theta \end{pmatrix} \begin{pmatrix} U \\ V \end{pmatrix},\qquad -50^\circ \le \theta \le 50^\circ
+```
+
+With positive θ, skin (about 123°) moves toward yellow and green; with negative θ, toward red and purple. The range comes from datasheets: Panasonic AN5192K, ±50° typical (30 to 65); NTE1890, ±50° minimum; Philips I²C-bus chips, ±40°. At 0 it sits at the nominal point. It applies to composite, RF and S-Video, but not to RGB, which has no subcarrier.
+
+## TV profiles
+
+Each profile sets what depends on the TV: decoder, separator, tube color, velocity modulation, gun, peaking, overscan, size and chroma bandwidth. A model is added only if there is data on its chip, its separator and its tube. The default TV is the Sony KV-27S22.
+
+| TV | Decoder | Separator | Tube color | SVM | Gun | Chroma (MHz) |
+| --- | --- | --- | --- | --- | --- | --- |
+| Sony Trinitron KV-27S22 (1997, default) | CXA2025AS, US | Notch | 9300 K + 27 MPCD, SMPTE C | No | Typical | 0.8 |
+| Sony Trinitron KV-27S25 (1996) | CXA2025AS, US | 2-line comb | 9300 K + 27 MPCD, SMPTE C | No | Typical | 0.8 |
+| Sony WEGA KV-27FS (2001-2005) | Standard (measured from photos) | 3-line comb | 9300 K + 27 MPCD, SMPTE C | No | Typical | 0.8 |
+| Panasonic CT-27SF35 (1998) | Panasonic AN5308NK | Notch | 9300 K + 27 MPCD, SMPTE C | Yes | Typical | 0.8 |
+| RCA F27676BC / G27681CK | Sanyo LA7610 | Notch | 9300 K + 27 MPCD, SMPTE C | No | Typical | 0.8 |
+| Philips-Magnavox TP2784 | Philips, US matrix | Notch | 9300 K + 27 MPCD, SMPTE C | No | Typical | 0.8 |
+| Sony PVM-20M2U | Standard | 2-line comb | P-22, D65 (neutral) | No | Improved | 1.3 |
+| Sony PVM-14M2U (13") | Standard | 2-line comb | P-22, D65 (neutral) | No | Improved | 1.3 |
+| Sony PVM-20M4U | Standard | 2-line comb | SMPTE C, D65 | No | Improved | 1.3 |
+| Sony BVM-20F1U / D20F1U | Standard | 2-line comb | SMPTE C, D65 | No | Improved | 1.3 |
+
+Settings are applied in layers: the console's signal (fixed), its factory values, the TV profile on top and, finally, manual tweaks. "Factory defaults" returns to the first two layers plus the chosen TV; if something from the profile is changed, the TV shows as "modified by hand". All profiles put black at 0 IRE (see "Black at 7.5 IRE").
+
+The KV-27S22 has the same jungle chip and tube (A68KZJ50X) as the KV-27S25, but only antenna and composite inputs, with no comb chip. The WEGA uses standard axes because, with photos of a KV-27FS210 over S-Video and RGB, the standard reproduces the colors with half the error of the US axes. Left out for lack of chip data: the JVC D-Series and the 1080i Sony KV-34XBR960.
+
+**Comparison with photos of an RGB-modded KV-27S22 (version 89, no changes).** The [Sunthar guide](https://sector.sunthar.com/guides/crt-rgb-mod/sony-kv-27s22.html) shows the mod: S-Video enters through the IC1261 switch (Mitsumi MM1311A) with luma and chroma separate, with no chroma trap, and RGB enters the CXA2025AS on pins 17 to 20, the on-screen menu input, after the decoder and the sharpness peaking. Its photos of Super Mario World, Super Metroid, Mega Man X and Sonic, set beside program captures with the same profile and cable, match in colors, scan lines and overscan. Two differences remain open:
+
+- The TV looks sharper horizontally. The program limits RGB to 4.2 MHz per channel, an assumption: the CXA2025AS datasheet gives no frequency response for the RGB input.
+- The program shows more of the gap between lines in light areas, and more glow around bright shapes. The photos cannot measure this: their whites are clipped (254 of 255), which widens everything bright.
+
+Photos without overexposure, ideally of the 240p Test Suite, or the jungle's RGB input bandwidth, are needed before changing any value.
+
+**Mask of each profile (grille data).** Mask type and triad pitch of each tube, as used by the phosphor grille:
+
+| Profile | Tube | Mask | Pitch | Status |
+| --- | --- | --- | --- | --- |
+| Sony PVM-20M2U | [M49KGH11X](https://crtdatabase.com/crts/sony/sony-pvm-20m2u) | Aperture grille | 0.40 mm | From Sony's series brochure ([PVM-20M2MD](https://ConsoleMods.org/wiki/images/b/bb/PVM-20M2MD_PVM-14M2MD_Brochure.pdf)) |
+| Sony PVM-14M2U | [M34KBE11X](https://crtdatabase.com/crts/sony/sony-pvm-14m2u) | Aperture grille | 0.25 mm | Data |
+| Sony PVM-20M4U | [M49LCB20X (HR Trinitron)](https://crtdatabase.com/crts/sony/sony-pvm-20m4u) | Aperture grille | 0.31 mm | Data |
+| Sony BVM-20F1U | Super fine pitch Trinitron | Aperture grille | 0.30 mm | From [Sony's manual](https://caraudio.manualsonline.com/manuals/mfg/sony/bvm_14f5u_14f5e.html?p=8) |
+| Sony KV-27S25 and KV-27S22 | [A68KZJ50X](https://crtdatabase.com/crts/sony/sony-kv-27s22) | Aperture grille | no data | References: later 27" curved Trinitron, 0.75 mm ([KV-27S46](https://crtdatabase.com/crts/sony/sony-kv-27s46)); 27" "fine pitch" PVM-2530, 0.73 mm |
+| Sony WEGA KV-27FS | [M68LNH050X (FD Trinitron)](https://crtdatabase.com/crts/sony/sony-kv-27fs210) | Aperture grille | no data | Finer than 27" curved Trinitrons ([KV-27FS12](https://crtdatabase.com/crts/sony/sony-kv-27fs12)) |
+| Panasonic CT-27SF35 | [M68LNK161X](https://crtdatabase.com/crts/panasonic/panasonic-ct-27sf35) | Slot | no data | 27" slot references: 0.87 mm (Samsung, [CT-27G6](https://crtdatabase.com/crts/panasonic/panasonic-ct-27g6e)), 0.80 mm ([Hitachi 27CX01B](https://crtdatabase.com/crts/hitachi/hitachi-27cx01b)) |
+| RCA F27676BC | [A68ADT27X01](https://crtdatabase.com/tubes/a68adt27x01) | Slot | no data | Same as above |
+| Philips-Magnavox TP2784 | [A68AJB82X](https://crtdatabase.com/crts/philips-magnavox/philips-tp2784-c101) | Slot | no data | Same as above |
+
+Professional monitors have published pitches; consumer TVs do not. The three slot-mask sets need a different shape: columns of vertical slots cut by horizontal bridges and offset half a slot between neighboring columns, so light does not form continuous stripes as on a Trinitron. Consumer tubes' pitch is not published: the table's assumptions are used, to be confirmed with tube datasheets or scaled macro photos. Slot and bridge lengths come from patents (below).
+
+**Grille brightness (versions 92 and 100).** In the tube each stripe gets the whole triad's energy and glows about three times brighter; a monitor cannot push a subpixel past its maximum. Version 91 left the picture at one third of the brightness. Version 92 raised each pixel's gain until its strongest channel touched the maximum, equally in all three channels. Measured on fullscreen captures (stripe row R, G, B):
+
+| Game | Version 91 | Version 92 | Gain |
+| --- | --- | --- | --- |
+| Super Mario World, sky | 169, 190, 180 | 225, 255, 233 | \~2× (green hits 255) |
+| Sonic, sky | 20, 31, 195 | 28, 42, 255 | \~1.8× (blue hits 255) |
+| Mega Man X, green floor | 18, 50, 15 | 36, 86, 33 | 2.9× (full) |
+
+That gain flattened bright areas. With K the grille's peak (about 3 times its average), every channel above 1/K came out at the same peak: about 0.33 linear light, around 60 % in screen values. Gradients and detail in bright areas were lost; those were the burned-out areas of Street Fighter II with the arcade grille.
+
+Version 100 lowers the grille's contrast in bright areas instead of clipping. With m the grille at each pixel (average 1, peak K), c the pixel's strongest channel and d the grille's depth:
+
+```latex
+L = c\,\bigl(1 - d + d\,m\bigr), \qquad d = \min\!\left(1,\ \frac{1/c - 1}{K - 1}\right)
+```
+
+Average light stays exact at every level and the stripes' peak just touches the monitor's maximum. Up to c = 1/K the grille is complete; on pure white it disappears. With the Sony (3 pixels per triad, K = 3):
+
+| Strongest channel light (linear) | Grille depth | Average light | Stripe peak |
+| --- | --- | --- | --- |
+| 0.10 | 100 % | 0.10 | 0.30 |
+| 0.30 | 100 % | 0.30 | 0.90 |
+| 0.50 | 50 % | 0.50 | 1.00 |
+| 0.70 | 21 % | 0.70 | 1.00 |
+| 1.00 | 0 % | 1.00 | 1.00 |
+
+A CRT showed the stripes on white too. That needs light above reference white, which only an HDR output gives.
+
+**HDR output (build 111; experimental, untested on a real HDR monitor).** Off by default. When on and Windows HDR is active on that monitor, presentation switches to scRGB (floating-point linear light, 1.0 = 80 nits). The picture's white sits at B nits (200 by default) and H = peak / B is how much more the monitor gives; the peak is the one Windows reports (DXGI), or 1000 nits if it reports none. The grille uses the same calculation as above with H in place of 1:
+
+```latex
+d = \min\!\left(1,\ \frac{H/c - 1}{K - 1}\right)
+```
+
+With H ≥ K (for example, a 200-nit white on a 1000-nit monitor gives H = 5, with K = 3) the grille stays complete up to pure white: average light 1.0, stripe peak 3.0 times white. In the beam scan (F8), each point emits up to H times white for 1/H of the time, so total light is unchanged and the picture does not dim. Screenshots, recordings and exported videos are computed separately in SDR. These numbers come from a Python model of the same calculation; they have not been measured on screen.
+
+**Which profiles get a** **grille.** Fullscreen on the 16" panel (0.135 mm pixel), a 27" picture is scaled ×0.52: 27" TVs (0.73–0.87 mm pitch) give about 2.9–3.4 pixels per triad and can be drawn; professional monitors (0.25–0.40 mm) give 1.6–2.1 and would only produce moiré, and at their viewing distance the mask was not visible either. The grille computes pixels per triad from the picture's size in pixels and the tube's size in mm, and turns off below about 2.5. Sony sets get continuous stripes; Panasonic, RCA and Philips get slots with bridges offset half a slot.
+
+**The program's vintage monitors.** Pixels per triad fullscreen on the 16" panel (1600 pixels tall over the tube's visible height; on dot masks, the horizontal triad is 0.87 times the published pitch):
+
+| Monitor | Mask and pitch | Pixels per triad | Grille |
+| --- | --- | --- | --- |
+| 15 kHz arcade (Wells-Gardner K7000, 19") | Slot; the tube varied (Zenith, RCA). Zenith 19": 0.74 mm ([A48ACB32X](https://crtdatabase.com/crts/zenith/zenith-a19a02d)) and 0.81 mm ([A48ACB02X](https://crtdatabase.com/crts/zenith/zenith-se1911w)) | \~4.1–4.5 | Yes, the best to draw |
+| Naomi (Nanao MS-2932, 29") | Toshiba A68KJU96X tube, pitch not published. The MS-2930/2931's (A68KZN696X): slot, 0.80–0.96 mm horizontal and 0.75 mm vertical ([NEC 4PG](https://crtdatabase.com/crts/nec/nec-multisync-pg-2740-4pg)) | \~3.1 | Yes, with its relative's data as an assumption |
+| IBM 5153 (CGA) | Dot, 0.38 mm ([crtdatabase](https://crtdatabase.com/crts/ibm/ibm-5153)) | \~2.9 horizontal, \~1.7 between rows | Only in the magnifier: the honeycomb rows do not fit at normal size |
+| IBM 8513 | Dot, 0.28 mm | \~2.5 | Only in the magnifier |
+| IBM 5154 (EGA) | Dot, 0.31 mm (IBM) | \~2.3 | Only in the magnifier |
+| NEC MultiSync 3D | Dot, 0.28 mm | \~2.0 | Only in the magnifier |
+| Sony Multiscan 15sf | Aperture grille, 0.25 mm | \~1.9 | Only in the magnifier |
+
+On the Naomi, the slot rows (0.75 mm) are close to the line spacing at 480 lines (about 0.86 mm): vertical moiré may appear, which could also be seen on the real tube.
+
+**Typical slot-mask geometry (assumption shared by all slot profiles).** From tube makers' patents: slot vertical pitch of 0.6 to 1.0 mm in TV tubes ([US6570310](https://patents.google.com/patent/US6570310)); a 0.142 mm bridge with a 0.600 mm vertical pitch, a bridge/pitch ratio of 0.24–0.25 ([US6781301](https://image-ppubs.uspto.gov/dirsearch-public/print/downloadPdf/6781301)); neighboring columns offset by half a slot ([US6570310](https://patents.google.com/patent/US6570310)). Chosen values: 0.75 mm vertical pitch (the one measured on the Nanao MS-2930's tube), bridge 0.2 of the pitch (0.15 mm), half-pitch offset. On the 16" screen a 27" gives slots about 2.9 pixels tall and a bridge about 0.6 pixels: the bridge is drawn as partial darkening by the area it covers in each pixel.
+
+**Grille texture: black matrix and Trinitron wires.** Black graphite sits between phosphor stripes. On stripe screens, phosphor width and black-matrix width are in a ratio of about 3:2 ([US5682079](https://patents.google.com/patent/US5682079)); on a flat tube, 150 µm of phosphor and 103 µm of black at the center ([US6972515](https://image-ppubs.uspto.gov/dirsearch-public/print/downloadPdf/6972515)). So phosphor fills about 60 % of each third of a triad. Total light does not change (the TV's measured brightness already includes it): it is only concentrated further. With one pixel per stripe, as on a 16" 2560 × 1600 panel, the pixel averages phosphor and black and the picture is unchanged; the black matrix only shows when about 5 or more pixels fit per triad (19" arcade on that panel, or higher-resolution screens), and is then drawn by covered area. Another slot example: 0.7 mm horizontal pitch, 0.9 mm vertical, 0.13 mm bridge, with the vertical pitch chosen from the line spacing to avoid moiré ([US4186326](https://patentimages.storage.googleapis.com/9b/27/c0/3ebe9e34e52fa4/US4186326.pdf)). Trinitron damper wires: one or two thin horizontal wires, Sony profiles only; exact position to be confirmed.
+
+**Per-profile grille, implemented (version 93).** Pixels per triad come from the picture in pixels and the tube in mm (visible height = 0.6 × visible diagonal); the monitor's physical size is not needed. Under 2.5 pixels per triad it turns off. The triad and the slot pitch are rounded to whole pixels to avoid false stripes; within the triad each pixel shows the phosphor area that falls on it (60 % of the width, black matrix between stripes) and, on slot masks, what the bridges leave (0.2 of the 0.75 mm vertical pitch, offset half a slot between triads). Average light equals the no-grille picture; adaptive gain uses the pattern's most-covered pixel. Result fullscreen on the 16" panel: 27" Sony, 2.9 → 3 pixels; Panasonic, RCA and Philips, 3.1 → 3 with 3-pixel slots; 19" arcade, 4.3 → 4; Naomi, 3.1 → 3; PVM, BVM and PC monitors, off. Pending: the Trinitron damper wires (position unconfirmed).
+
+**Per-profile grille tests (versions 93 and 94).** Sony (stripes, 3 pixels): same as version 92. Panasonic over RGB (slots, 3 pixels): cuts every 3 rows, offset 1.5 rows between triads; no moiré (Super Mario World's sky averaged in 6-row blocks varies only between 61.9 and 63.0). Arcade, Street Fighter II (slots, 4 pixels): red, green across two pixels, blue; bridges every 4 rows, offset 2; channels summed per triad keep the color. White brightness versus the no-grille picture: Sony 33 %, Panasonic 27 %, arcade 22 % (in the 4-pixel triad red and blue concentrate in one pixel and gain must drop further); acceptable to the eye, with some areas looking blown out. Since version 94 the grille is a single setting for all systems, on by default; it turns itself off where it does not apply.
+
+## PC monitors
+
+With DOS games the picture goes through a PC monitor, not a TV; the program has five real models plus the CGA's composite output. The game picks the resolution; the monitor decides how it looks: spot size, line spacing, bandwidth and screen size.
+
+**The spot.** Manufacturers did not publish spot size, but they set it by a measured rule: the spot's 50 % width divided by the pixel spacing at the resolution the monitor was built for (RAR). NIDL measured twelve 90s monitors: 1.0 to 2.1 at the center, and a typical display is set between 1.2 and 1.3 ([NIDL ADA361066](https://web.archive.org/web/2024/https://apps.dtic.mil/sti/pdfs/ADA361066.pdf)). 1.3 is used, the same horizontally and vertically, with the same growth with current as on the TV:
+
+```latex
+\mathrm{FWHM} = 1.3\,\frac{\text{visible width}}{N_{\text{monitor}}},\qquad \sigma = \frac{\mathrm{FWHM}}{2.3548}
+```
+
+**Double scan.** At 31 kHz, 200-line modes are drawn as 400: each game row is two lines, at ±1/4 row, each with half its energy. The CGA monitor runs at 15.7 kHz and draws 200.
+
+| Monitor | Visible screen | Monitor resolution | Spot (FWHM) | 320 × 200 lines | Gap at white | Bandwidth |
+| --- | --- | --- | --- | --- | --- | --- |
+| IBM 5153 (1983, CGA RGBI) | 244 × 183 mm (assumed: 12") | 640 | 0.50 mm | 200, at 0.92 mm | 81 % | 16 MHz (assumed) |
+| IBM 5154 (1984, EGA) | 244 × 183 mm (assumed: the 5153's) | 640 × 350 | 0.50 mm | 200, at 0.92 mm | 81 % | 16.257 MHz (the mode 2 clock, per IBM) |
+| IBM 8513 (1987, VGA) | 212 × 155 mm | 640 × 480 | 0.43 mm | 400, at 0.39 mm | 5 % | 30 MHz (assumed) |
+| NEC MultiSync 3D (1990, default) | 264 × 198 mm (13") | 1024 × 768 | 0.34 mm | 400, at 0.50 mm | 56 % | 45 MHz |
+| Sony Multiscan 15sf (1994, Trinitron) | 285 × 213 mm | 1024 × 768 physical | 0.36 mm | 400, at 0.53 mm | 56 % | 60 MHz (assumed) |
+
+At 640 × 480 the gap at white drops to 32 % on the NEC and Sony, and to 1 % on the 8513. A monitor built for more resolution than the game's shows the lines more; the 8513, built exactly for VGA, barely shows them.
+
+**Color and glass.** White 9300 K + 27 MPCD and phosphors from a Philips monitor tube datasheet (M34EAQ: red 0.635, 0.340; green 0.315, 0.600; blue 0.150, 0.060), nearly the consumer TV's SMPTE C. Halation 3.5 % (the IEC limit, which is for monitors), with 46 % dark glass and the ring at 17.4 mm from the spot (\~10 mm glass, assumed) scaled to each screen's height. No current limiter: there is no data for a monitor's.
+
+**Limitations:** the 1.3 RAR comes from late-90s 21" monitors and is also applied to the 5153 and 8513; the 5153, 8513 and Sony bandwidths were not published; the dot mask and aperture grille are not fit at normal size on a 2560 × 1600 panel and are drawn only inside the magnifier; beam slow motion does not work with the CGA's composite TV.
+
+**IBM 5154 (EGA, since version 53).** It is a 13" tube with a 0.31 mm mask and two modes, which the monitor picks from the vertical sync polarity:
+
+- **Mode 1:** 16 colors, 640 × 200, at 15.75 kHz. The program treats it like the 5153: no double scan, at 14.318 MHz.
+- **Mode 2:** 64 colors, 640 × 350, at 21.85 kHz, with a 16.257 MHz clock.
+
+IBM lists 14.318 and 16.257 MHz as "bandwidth". The second is used, since IBM does not publish the analog bandwidth. Choosing this monitor boots DOSBox with an EGA card.
+
+Slow-motion timings in mode 2, from the standard mode 10h registers:
+
+- 93 characters of 8 dots per line, that is 45.77 µs (21.85 kHz), 80 of them with picture.
+- Horizontal sync starts at character 82, so the picture arrives 88 dots (5.41 µs) later.
+- 366 lines per frame, which gives 59.7 Hz: the same figure the mode tables publish.
+- Vertical sync is at line 350, so the picture starts 16 lines later.
+
+Assumption: the 5154's visible area is not published, so the 5153's (244 × 183 mm) is used, with the same tube size. With 350 lines in 183 mm, the spot (FWHM ≈ 0.50 mm) almost fills the 0.52 mm line pitch: lines barely show. At 200 lines (0.92 mm pitch) they show as much as on the 5153.
+
+## Edge peaking (aperture correction)
+
+Peaking is that of TV chips: a three-tap delay line that raises luma around f0 = 2.5 MHz and leaves flat areas alone; the default, +1 dB at f0, is the center of the Sony CXA2025AS's control.
+
+```latex
+h_{\text{ap}} = \left[-\tfrac{k}{2},\; 1 + k,\; -\tfrac{k}{2}\right]\ \text{with taps at } \pm\tau,\quad \tau = \frac{1}{2f_0}\\
+H_{\text{ap}}(f) = 1 + k\left(1 - \cos 2\pi f\tau\right)
+```
+
+k is chosen so the total luma response (4.2 MHz RC filter times aperture) at f0 equals what the control asks for: (1 + 2k) · |H\_RC(f0)| = 10^(dB/20).
+
+| CXA2025AS data | Value |
+| --- | --- |
+| Sharpness control (SHARPNESS) | −8 dB (minimum), +1 dB (center), +5.1 dB (maximum) |
+| Frequency f0 (SHP-F0) | 2.5 MHz (minimum) to 4.0 MHz |
+| Chroma trap in luma | −37.5 dB at fsc |
+
+Total response measured in the program at +1 dB:
+
+| Frequency | 1.0 MHz | 2.0 MHz | 2.5 MHz | 3.0 MHz | 3.58 MHz | 4.2 MHz |
+| --- | --- | --- | --- | --- | --- | --- |
+| Gain | +0.6 dB | +1.2 dB | +1.0 dB | +0.3 dB | −1.0 dB | −2.6 dB |
+
+**Limitations:** f0 fixed at 2.5 MHz (the chip allows up to 4.0 MHz; the factory value is not in the datasheet). Preshoot:overshoot ratio 1:1 (the chip allows up to 5:1; the datasheet contradicts itself on the initial value). No peaking on RGB, as on TVs.
+
+## Beam spot and scanlines
+
+The beam spot is a Gaussian with the size measured on a 27" TV tube, taller than wide, that grows with each gun's current; scanlines are not a separate setting, they come from the spot's height.
+
+**Model scope.** It is an approximation of the beam's energy profile, not a reconstruction of the electron optics. A real spot is not exactly Gaussian or symmetric, and it changes with the focus type (electrostatic or magnetic), each gun's current, the tube geometry and the position on screen: it distorts at the edges. The model uses one spot measured at the center of a 27" tube, the same for all three guns and across the whole screen. The shadow or aperture mask is drawn separately, as the phosphor grille (see the TV profiles).
+
+**Measured sizes** at the center of a 27" tube at 4 mA (a TV's peak current), width at 5 % of peak, from [RCA patent EP0443582](https://patents.google.com/patent/EP0443582A2/en):
+
+| Gun | Width × height (mm) | σ width (lines) | σ height (lines) |
+| --- | --- | --- | --- |
+| Typical (older) | 2.30 × 3.49 | 0.26 | 0.39 |
+| Improved | 1.94 × 3.44 | 0.22 | 0.39 |
+
+Conversion: for a Gaussian, width at 5 % = 4.895 σ; line spacing of a 240-line field on that tube is 1.81 mm (visible height 405.6 mm, about 225 visible lines). The spot is taller than wide on purpose: it offsets the extra vertical focusing of the self-converging yoke.
+
+**Growth with current.** The current that fits in a spot grows with the 8/3 power of its size because of space charge (Morrell, RCA, 1974), so size grows with the 3/8 power of current, which is proportional to each gun's light:
+
+```latex
+\sigma(L) = \sigma_{\text{white}} \cdot \max\!\left(L^{3/8},\ 0.35\right)
+```
+
+**Horizontal beam:** each sample spreads its light with its own Gaussian; energy is conserved. **Vertical beam:** each line is an energy-conserving Gaussian stroke; in bright areas the spot grows and fills the gaps, in dark areas it shrinks and they show. Gap between lines in 240p, in physical light on the tube face:
+
+| Light | 1.00 | 0.50 | 0.25 | 0.10 |
+| --- | --- | --- | --- | --- |
+| Gap | 17 % | 49 % | 80 % | 98 % |
+
+In 480i the lines of the two fields touch. A control (0.8 to 1.2) multiplies the size, for tube-to-tube variation.
+
+**16:9 mode (PS2 and GameCube).** Widescreen games send the same 640-wide picture squeezed horizontally. Some 4:3 TVs, such as the Sony WEGA FV, had a mode that shrank the vertical scan to 3/4. The "16:9" option under "Aspect ratio" simulates that mode: the picture becomes a letterbox with its correct shape, the spot is the same and the lines sit at 3/4 of their spacing. Measured in lines, spot widths grow by 4/3, and halation uses that geometry.
+
+**Limitations:** the 35 % minimum is estimated (only monitor data was found: 0.45 mm at 100 µA versus 0.70 mm at 500 µA). The patent does not say whether the 4 mA is for one gun or all three: sizes may vary by about ±20 %. Screen center only: the more distorted spot at the edges is not modeled. Each tube's mask is drawn as the phosphor grille (see the TV profiles); at 2560 × 1600 a 27" TV gives about 3 pixels per triad.
+
+## Scan velocity modulation (SVM)
+
+Many 90s TVs had an auxiliary coil on the tube neck, fed with the derivative of luma, which moves the beam at each edge: it slows on the bright side and speeds up on the dark side, so bright areas get narrower and brighter. It is on by default for PS1, N64 and PS2 (late-90s TVs).
+
+**Model.** Beam displacement is proportional to the derivative of luma, with a limiter; each sample's light lands where the deflected beam left it, so energy is conserved (redistributed, not added):
+
+```latex
+x(t) = t + D\cdot\operatorname{clamp}\!\left(T_r\,\frac{dY'}{dt},\,-1,\,1\right),\qquad T_r = \frac{0.35}{B_Y}
+```
+
+Y' is luma in voltage (L^(1/γ)); T\_r is the rise time of a full edge with the luma bandwidth B\_Y, so a black-to-white edge gives the maximum displacement.
+
+**Magnitude.** No on-screen displacement measurement is published, but both of its factors are. Coil sensitivity is 1 to 3 mm per ampere at screen center (RCA patent; Thomson asks for at least 1.7 mm/A), and the current reaches 1.4 A peak to peak (Thomson patent). That gives a maximum shift of 0.7 to 2.1 mm, that is 0.07 to 0.20 µs of the line on a tube about 550 mm wide. The default is D = 0.12 µs (since version 61 it is adjustable in F3 within that range). The sets themselves varied it: a Sanyo picks one of 4 levels in its service menu and others turn it off when sharpness is lowered. A Philips patent asks for coil and video to coincide within ±30 ns; the model aligns them exactly.
+
+**Trap before the differentiator.** Philips' circuit (patent US 5,619,279) puts a second trap centered on the subcarrier, about −6 dB, before the differentiator, because chroma residue deflected the beam at every dot:
+
+```latex
+Y'_{\text{SVM}} = Y' - 0.5\,\mathrm{BP}_{\pm 0.31\,\mathrm{MHz}}(Y')
+```
+
+Measured in the program: with typical chroma residue in a flat area, the push drops from 0.23 to 0.12 (1 = black-to-white edge).
+
+**Limitations:** D is an order of magnitude from two patents, not a measurement of a TV; each model had its own gain. The trap width follows the separator's trap (±0.31 MHz, very close to the ±0.29 MHz of Philips' circuit). The coil's lower efficiency at the edges of flat screens is not modeled.
+
+## Tube color
+
+Tube color converts the TV phosphors' light to your monitor's primaries (sRGB), with the tube's white and without compensating for the eye's adaptation; by default the consumer TV white is used, 9300 K + 27 MPCD.
+
+```latex
+M = M_{\text{sRGB}}^{-1}\, M_{\text{phosphors}}(\text{white}),\qquad \text{normalized so the white's maximum is } 1
+```
+
+| Option | Phosphors | White (x, y) | Use |
+| --- | --- | --- | --- |
+| Neutral | sRGB (no change) | D65 | With room light or in a window |
+| Japanese TV | SMPTE C | D93: 0.283, 0.298 | What artists in Japan saw |
+| US standard TV | SMPTE C | D65: 0.3127, 0.3290 | Studio reference |
+| Consumer TV (default) | SMPTE C | 9300 K + 27 MPCD: 0.281, 0.311 | Many US and Japanese TVs |
+
+Checked with flat colors: D93 white comes out D0E2FF in sRGB, 9300K+27 comes out CBEEFF and D65 stays the same.
+
+**Viewing assumption:** in fullscreen and low light, the eye adapts to that white within 1 or 2 minutes, as in front of the TV, so showing it as is is the faithful choice. With room light or in a window, the eye stays adapted to the monitor's white and it looks bluer than it did.
+
+**Limitations:** the phosphors are the US standard's (SMPTE C) for every option; Japanese tubes used somewhat different phosphors (not measured here). There is no option with computed chromatic adaptation (for example with CIECAM02) for playing with lights on. An IPS panel's black (a few tenths of cd/m²) is lighter than a CRT's in a dark room; the program cannot correct it.
+
+## Glass halation and beam current limiter
+
+Two tube effects change contrast based on the whole picture: halation lifts black next to large bright areas (3.5 %), and the current limiter lowers the whole picture when average light exceeds 47 % of white. Both are on by default.
+
+### Halation
+
+Phosphor light that enters the glass at more than the critical angle is fully reflected at the outer face and returns to the screen in a ring; the phosphor sends it back forward.
+
+```latex
+\theta_c = \arcsin(1/n) = 41.1^\circ\ (n = 1.52),\qquad \rho(\theta) = 2t\tan\theta\\
+f(\rho) = \frac{2\sin\theta\cos\theta\; T^{\,2/\cos\theta}}{2\pi\rho\; d\rho/d\theta}\quad (\theta > \theta_c)\\
+L_{\text{out}} = \frac{L + h\,(f * L)}{1 + h},\qquad h = 0.035
+```
+
+- **Amount h = 3.5 %:** in the IEC standard's test (a small black square surrounded by white) the limit is 3.5 %; a 21" Sony GDM-F520 monitor measured 3.88 % and a monochrome one 1.8 % ([NIDL reports](https://web.archive.org/web/2024/https://apps.dtic.mil/sti/tr/pdf/ADA415161.pdf)).
+- **Shape:** ring starting at 0.043 of picture height (\~10 mm glass on a 27" tube) and semi-tinted glass transmission T = 0.55 per pass (patents: 40–50 % dark, 50–60 % semi-tinted, 80–90 % clear). 80 % of that light falls within 0.08 of picture height.
+- **Normalization:** full white does not change; a small black inside white receives h / (1 + h), i.e., halation = h.
+- **Computation:** on a reduced copy of the picture (80 × 60) with the ring integrated per cell.
+
+**Validity for TVs.** That the glass returns light through internal reflection is established, but the 3.5 % and the ring shape come from monitors: no halation measurements of consumer TVs are published. The value may differ from set to set with glass thickness and tint, and it is not validated for any specific model.
+
+### Beam current limiter (ABL)
+
+The TV measures the average beam current and, if it exceeds the limit, lowers contrast:
+
+```latex
+I_{\text{avg}} \propto \overline{L}\ \ (\text{mean of R, G and B}),\qquad g = \min\!\left(1,\ \frac{0.467}{\overline{L}}\right),\qquad 0.467 = \frac{1.4\ \text{mA}}{4\ \text{mA}\times 0.75}
+```
+
+- **1.4 mA limit** of average current: example from [Thomson patent US 5,313,294](https://patents.google.com/patent/US5313294).
+- **4 mA at white:** peak current of TV tubes (3.5 to 4.0 mA).
+- **0.75:** fraction of time with picture (the rest is beam retrace).
+- **Time filter:** 0.1 s constant (estimated).
+- **Checked:** on Mario 64's star select screen (average light \~0.8), the background went from 247 to 195 in pixel value; average light ended at 0.51.
+
+**Limitations:** halation uses monitor data; a TV may differ. Glass thickness and tint change the ring. The limiter depends on how much current white drew at each TV's contrast setting: at low contrast it acted less. The brightness limiter (which raises black) and picture "breathing" from high-voltage sag are not modeled.
+
+## Eye blur from the couch (experimental, outside the model)
+
+The program has an option, off by default, that adds eye blur so each scanline has on your retina the same blur it had from the couch. It uses [Westheimer's (1986)](https://web.stanford.edu/~wandell/data/isetcam/optics/t_opticsImageFormation.html) eye line spread function and the difference between 2.7 arc minutes per line (27" TV at 2.3 m) and 6.6 (16" monitor at 50 cm).
+
+It is not part of the model because it matches blur per line, not per angle. From the couch the whole picture took an angle 2.4 times smaller in the eye; spreading that blur over a picture 2.4 times larger makes it visible, and it looks blurrier than the TV did. Seeing what the couch saw would require showing the picture at the same angular size (about 6" diagonal at 50 cm). Up close you see the scanlines and the beam spot: that is what was on the tube when you sat close to it.
+
+## Time: interlacing, scan and lag
+
+In time, the program shows each 480i field at its moment, can simulate the beam scan on 120 Hz or faster monitors, and reduces lag with a one-frame presentation queue and, optionally, with run-ahead.
+
+**480i field by field** (PS1, N64 and PS2, on by default): the cores deliver each field in its position ("bob" modes), with a beam one field line tall. No combing in motion, and with the slight flicker of fine horizontal lines of real 480i.
+
+**Beam scan (F8, experimental, off by default).** Blur Busters and Timothy Lottes simulator (MIT license): with K monitor refreshes per game frame, each point lights when the beam passes its height and emits for a time proportional to its brightness:
+
+```latex
+t_b = y\,K,\qquad \text{light in refresh } f_0 = \max\!\big(0,\ \min(t_b + L K g,\ f_0 + 1) - \max(t_b,\ f_0)\big)
+```
+
+With g = brightness (0.7 by default). If refreshes are lost, the scan pauses at the same brightness, and every so often there is a K + 1 refresh period with the same light output (against panel image retention).
+
+**Pace and refresh.** A tube TV has no refresh rate of its own: it follows the signal's sync pulses. The rate is set by the console (for example, 60.10 frames per second for NES and SNES, 59.92 for Mega Drive, 59.83 for PlayStation in 240p), and the core reports it to the program. Without beam scan, the game runs in real time at that rate and each frame goes out on the monitor's nearest refresh. With beam scan, the program locks to one frame every K refreshes (4 on a 240 Hz monitor) only if the measured rate is within ±0.3 % of the game's, and presents on every refresh; the SNES then runs 0.16 % slow. Sound corrects up to ±0.5 % and adds or skips a frame if the buffer empties or fills.
+
+**Why it is experimental: lost refreshes.** Beam scan assumes every monitor refresh lasts the same and brings a new frame. If Windows drops one, the monitor repeats the previous band, which gets double light and shows as a flash. The losses do not come from the program: the GPU draws each refresh in 0.2 to 1.3 ms of the 4.17 ms available at 240 Hz.
+
+Since version 85 the program does not guess losses from timing: it reads, in DXGI's presentation statistics, which refresh each frame came out on. A single lost refresh does not move the cycle, and sound absorbs the difference. More than 5 in one second pause the scan for 2 s; more than 24 in 2 s release it until switching between windowed and fullscreen or turning F8 on again. A single stray monitor-rate reading no longer releases it: the rate must stay out of range for 3 s in a row.
+
+| Mode | Game | Lost refreshes per 10 s |
+| --- | --- | --- |
+| Fullscreen | Super Nintendo (Donkey Kong Country 2) | 0 to 2; minutes in a row with none |
+| Windowed | Super Nintendo (Donkey Kong Country 2) | 11 to 47 |
+| Fullscreen | PlayStation (Doom), core at 5 to 6 ms per frame | about 10 |
+
+Measured on the laptop RTX 4080 with a 240 Hz panel and fixed refresh in the NVIDIA control panel. In fullscreen, frames go straight to the monitor; windowed, they pass through the Windows compositor, which uses the same GPU on every refresh. Recommendation: fullscreen and fixed refresh, without G-Sync or FreeSync, which stretch late refreshes and would give each band different light.
+
+**Lag.**
+
+| Mechanism | What it does | Effect |
+| --- | --- | --- |
+| 1-frame queue (always) | At most 1 image waiting (Windows allows up to 3) and waits for room before reading the controller | Up to \~12 ms less at 240 Hz |
+| Run-ahead (F3) | Emulates the real frame without showing it, saves state, emulates N more frames with the same input, shows the last and goes back to the state | 16.7 ms (N = 1) or 33.4 ms (N = 2) less |
+
+Run-ahead checked with the NES: the run-ahead frame matched the next normal one in 199 of 200 frames, at a cost of \~0.6 ms per frame. Default: 1 frame on NES, Super Nintendo, Mega Drive and PS1; not available on N64, PS2 (drawn by the graphics card) or DOS. F4 shows the "program lag": from reading the controller to the middle of the monitor's screen.
+
+**Limitations:** the lag shown excludes the controller's and the panel's. Run-ahead also removes the game's own lag: it responds faster than the original console; with more run-ahead than that lag, jumps appear when pressing. On heavy cores (N64, PS2) emulation runs on a separate thread, which adds a frame.
+
+## Beam slow motion
+
+Slow-motion mode (Ctrl+M) freezes a frame and scans it again with its own clock, from one eighth of a line per second to real time, to watch the raster scan point by point. In real time it would take a refresh of about 3.7 MHz to show it pixel by pixel. Each point of the picture receives the beam at the moment:
+
+```latex
+t_p = c\,T_f + (v_0 + j)\,T_l + h_0 + x\,T_a
+```
+
+T\_l is the console's line duration (63.6 µs in NTSC), T\_a its active part (width / pixel clock), h\_0 = 9.4 µs (sync and back porch) plus centering within the 52.6 µs active time, v\_0 = about 20 lines of vertical blanking (plus centering if the game uses fewer than 240) and T\_f the field. In 480i, c = 0 for even lines and 1 for odd lines. Each phosphor's light is the picture's times its decay since t\_p:
+
+**PC monitors (DOS, Ctrl+Alt+M).** VGA: 31.78 µs lines (31.47 kHz, twice as fast as the TV) with 25.42 µs of picture, h₀ = 3.81 µs sync + 1.91 back porch, v₀ = 2 + 34 lines in 400-line modes (59 in 350, 32 in 480), from a Sony monitor manual's timing table (CPD-1304). In 320 × 200 modes each game row is two physical lines, scanned one after the other. IBM 5153 (CGA): 912 half-dots of 14.318 MHz per line (63.70 µs), 640 with picture, h₀ = 192 half-dots (13.41 µs), 262 lines per frame and v₀ = 38, from the standard 6845 register values. Monitors also use P22 phosphors (IBM 8513 datasheet).
+
+| P22 phosphor | Composition | Decay to 10 % | Shape | In lines |
+| --- | --- | --- | --- | --- |
+| Red | Y2O2S:Eu | 850 µs | Exponential | About 13 |
+| Green | ZnS:Cu,Al,Au | 35 µs | Fast drop, long tail | Half a line |
+| Blue | ZnS:Ag | 0.2 µs | Fast drop, long tail | One pixel |
+
+**High-speed camera (from version 68):** each phosphor gives the same total light per field as in the normal frame; only its spread over time differs. The fraction emitted up to e µs after the beam passes is the normalized integral of its curve: C(e) = (1 − e^(−e/τ))/(1 − e^(−P/τ)) for red and C(e) = (1 − 1/(1 + e/τ))/(1 − 1/(1 + P/τ)) for green and blue (P = scan period). Each monitor refresh shows C(e) − C(e − D), the light emitted in its window D = speed / monitor refresh rate (16.7 µs of TV time at the default speed on 240 Hz). Checked: the windows of one period add up to 1.00000 for all three phosphors, i.e. the normal frame. Before (up to version 67) each phosphor started at 100 % and faded along its curve, which added up to red : green : blue = 23 : 1 : 0.006 and exaggerated the red trail. Exposure can be amplified (×2 per step) to see the trail, with an on-screen warning.
+
+```latex
+R(e) = e^{-e/\tau_R},\ \tau_R = \frac{850\ \mu s}{\ln 10};\qquad G, B(e) = \frac{1}{(1 + e/t_0)^2},\ t_0 = \frac{t_{10\%}}{\sqrt{10} - 1}
+```
+
+Behind the spot there is a trail that ends in red. At 5 lines, red keeps 42 % and green 0.2 %. The "visual aid" (G key) leaves what is already drawn at 20 % to watch the picture form; it is not physics. The real spot was thousands of times brighter than the average and here it is shown at the picture's brightness. Sources do not always say whether the time is to 10 % or to 37 %, and red ranges from a few hundred µs to 1 ms depending on the blend.
+
+**"Eye" step and game advance.** The fastest step exposes a whole field: each point gets exactly one full emission, the picture does not flicker and the clock runs in real time. In slow motion the console advances one frame each time the scan finishes a field. Where the beam has passed, the new frame shows; where it has not arrived yet, the previous one's tail. The two only mix in the band the beam has just crossed, mostly through red, which takes about 0.85 ms to fall to 10 %. While slow motion lasts there is no sound and the controllers do not reach the game, and the refreshes it presents less often do not count as lost for F8.
+
+**Pause and magnifier (version 103).** Ctrl+P stops the game and leaves the picture with the full TV simulation, without the F8 beam scan; Ctrl+period advances one frame. The magnifier (Ctrl+L) enlarges the picture under the mouse 2 to 16 times. Since build 114 it does not blow up monitor pixels: it recomputes the tube's last stage (beam profile, grille, slow motion and F8) for its square alone, with Z times more pixels. The grille is computed with P·Z pixels per triad, so it shows even where it does not fit at normal size (P < 2.5): a mask at 1.6 pixels per triad becomes 6.4 with the magnifier at 4×. This is what the eye saw up close to the glass, which is why the eye blur is not applied inside the magnifier. The signal, cable and TV are not recomputed: the magnifier reads the same results as the normal picture. With the magnifier on, F12 also saves its square separately. PC monitors (build 115): the Sony Multiscan 15sf is a Trinitron with a 0.25 mm aperture grille (stripes, like the Trinitron TVs); the IBM 5153 (0.38 mm), IBM 5154 (0.31 mm), IBM 8513 and NEC MultiSync 3D (0.28 mm) have dot masks. On these the spec-sheet pitch is the diagonal distance between two dots of the same color, and horizontally it gives 0.866 of that (0.28 mm → 0.24 mm; patents US6342759 and US6486596). The dots sit in regular triangles, in horizontal rows every half pitch, each p/√3 from the next in its row, with the color rotating so that same-colored dots form triangles of side p. The same 60 % covered area as the stripes is assumed. Each pixel averages 4 × 4 samples; the row repeats every 3 dots and the pattern every p vertically, and both are rounded to whole pixels. It is drawn when the dot rows (half a pitch) are 2.5 pixels apart or more: at normal size none of the four gets there (the 5153 has 2.9 pixels per triad horizontally, but its rows are 1.7 apart), so it shows only in the magnifier. CGA over composite goes to a TV and has no monitor mask.
+
+## Scanlines
+
+Scanlines are not an added effect: they come from the vertical profile of the measured spot. Each line is a beam trace with an energy-preserving Gaussian profile. Where the picture is dark the spot is small and gaps remain between lines; where it is bright the spot grows (3/8 power of the current, from space charge) and fills them. That is why lines show more in dark areas than in bright ones, and why they depend on the tube: a larger spot relative to the line pitch erases them.
+
+Broadening the spot to hide the lines costs vertical resolution. That is the design trade-off documented by the BBC ([monograph 45, 1962](https://worldradiohistory.com/UK/BBC/BBC-Technical/BBC-Monograph/bbc-monograph-45-OCR.pdf)); the model does not choose it, it uses the measured spot.
+
+## Assumptions, limitations and sources
+
+The firmest data are the consoles' clocks, the NES signal, the Sony decoder axes, the spot sizes and the measured halation; the weakest are the spot minimum, the SVM magnitude and the limiter's time constant.
+
+| Value | Type | Margin or comment |
+| --- | --- | --- |
+| Console clocks and phases | Documented | Exact (NTSC) |
+| NES voltages | Measured (nesdev) | Exact; verified with the reference decoder |
+| Decoder axes | Each chip's datasheet | Seven chips; the WEGA, measured from photos |
+| Peaking +1 dB at 2.5 MHz | Datasheet | Factory f0 not documented |
+| Trap ±0.31 MHz | RCA patent | Varies by model |
+| Spot size | RCA patent (measured) | ±20 % from the 1-or-3-gun doubt |
+| Growth with 3/8 power | Space-charge law | The 35 % minimum is estimated |
+| SVM 0.07–0.20 µs (0.12 default) | Two patents | Order of magnitude |
+| SVM trap −6 dB | Philips patent | Approximate width |
+| Halation 3.5 % | IEC standard and NIDL measurements | Measured on monitors |
+| Halation ring | Glass physics | 10 mm thickness and 55 % tint assumed |
+| Limiter 0.467 | Patents | Depends on each TV's contrast; 0.1 s estimated |
+| SMPTE C phosphors | Standard | Japanese ones not measured |
+| 2- and 3-line combs | Filter math | Worst case: no adaptive part |
+| Chroma 0.8 MHz (consumer) and 1.3 MHz (studio) | Datasheet and WEGA photos | The monitors' 1.3 MHz is an assumption |
+| 2-chip SNES video chip edges | One oscilloscope measurement | A single console; does not say where it was measured |
+| Phosphor decay | P22 phosphor tables | Red 0.3 to 1 ms depending on the blend |
+| Saturn: 427 dots per line in 320 | Community tables | Affects only the color phase |
+
+**Outside the model:** PAL; RF faults without measurements (sync loss, color killing, modulator bars, the 920 kHz beat when detuned); the adaptive part of combs; dot masks and masks too fine for the screen, outside the magnifier; geometry, convergence and edge focus (tube imperfections, left out on purpose); phosphor persistence outside slow motion; each console's real encoder, except the Mega Drive, Saturn and PlayStation traps and the 2-chip SNES chip's edges; chromatic adaptation for playing with lights on.
+
+**Recommended monitor:** brightness about 100 to 150 cd/m² (25 % on the Predator Helios 16, \~520 cd/m² IPS panel), no night light or auto brightness, sRGB profile, dim room.
+
+### Related projects
+
+Retro Perceptual is not the only project that rebuilds the CRT from physics, and no single piece is new: what is its own is the whole chain, with data for each console and each TV, inside one program, and beam slow motion, which rescans the frame point by point with each console's real line timing and each phosphor's measured decay.
+
+- [crt-beans](https://forums.libretro.com/t/crt-beans-feedback-and-updates/44500), a RetroArch shader: it also scans a spot whose brightness and width follow the band-limited signal, preserves the picture's brightness, and has masks that redistribute light without changing the average. It focuses on the raster and the screen, not on each TV's circuits.
+- [Blur Busters CRT beam simulator](https://github.com/blurbusters/crt-beam-simulator) (Mark Rejhon and Timothy Lottes): the beam scan algorithm (F8), used under its MIT license.
+- [nesdev](https://www.nesdev.org/) decoders and palettes: the NES signal and its reference decoder.
+
+Pending comparison: the same pattern (240p Test Suite) through crt-beans and Retro Perceptual, with no mask or filters, to measure how the spot grows with brightness in each.
+
+### Sources
+
+- [nesdev: NTSC video](https://www.nesdev.org/wiki/NTSC_video) — NES signal and reference decoder
+- [Sega Retro: Mega Drive technical specifications](https://segaretro.org/Sega_Mega_Drive/Technical_specifications) and [Raddad772: Genesis VDP](https://raddad772.github.io/2024/07/21/genesis-vdp-pt-3.html) — 3420 cycles per line
+- [Sony CXA2025AS datasheet](https://www.alldatasheet.com/datasheet-pdf/pdf/46738/SONY/CXA2025AS.html) — demodulation axes, sharpness, trap, SVM output
+- [libretro forum: consumer chip axes](https://forums.libretro.com/t/dogways-grading-shader-slang/27148?page=28)
+- [RCA EP0443582](https://patents.google.com/patent/EP0443582A2/en) — spot size on a 27" tube
+- [US 5,814,930](https://patents.google.com/patent/US5814930A/en) — low-current spot and moiré
+- [Morrell, RCA, Color Television Picture Tubes (1974)](https://www.worldradiohistory.com/BOOKSHELF-ARH/Color-Television-Picture-Tubes-Supplement-1-Morrell-1974.pdf) — current and spot size
+- [US 4,641,195](https://patents.google.com/patent/US4641195A/en), [US 5,600,381](https://patents.google.com/patent/US5600381), [US 5,619,279](https://patents.google.com/patent/US5619279A/en) — velocity modulation and its trap
+- [Thomson 29DF45E (SVM coil sensitivity)](https://obsoletetellyemuseum.blogspot.com/2011/02/thomson-29df45e-scenium-chassis-icc20_2452.html), [US 7,012,360](https://patents.google.com/patent/US7012360B2/en) — test current
+- [US 5,313,294](https://patents.google.com/patent/US5313294) — beam current limiter; [US 4,514,659](https://patents.justia.com/patent/4514659) — TV tube peak current
+- [NIDL: Sony GDM-F520](https://web.archive.org/web/2024/https://apps.dtic.mil/sti/tr/pdf/ADA415161.pdf) and [NIDL: Clinton DS2100HB](https://web.archive.org/web/20181030135929/http://www.dtic.mil/dtic/tr/fulltext/u2/a406951.pdf) — measured halation
+- [US 6,639,346](https://patents.google.com/patent/US6639346B2/en) — glass transmission
+- [Westheimer, Stanford course (Wandell)](https://web.stanford.edu/~wandell/data/isetcam/optics/t_opticsImageFormation.html) — eye line spread
+- [LaptopMedia: Predator Helios 16](https://laptopmedia.com/review/acer-predator-helios-16-ph16-71-review-liquid-metal-meets-a-huge-power-draw/p3/) — measured panel brightness
+- [crtdatabase: Sony KV-32S45](https://crtdatabase.com/crts/sony/sony-kv-32s45) (2-line comb dots in 240p)
+- [crtdatabase: Sony KV-27S25](https://crtdatabase.com/crts/sony/sony-kv-27s25) and [Sony KV-20V80](https://crtdatabase.com/crts/sony/sony-kv-20v80) (jungle chips and separators)
+- [Sony KV-32FV16 / KV-36FS12 service manual](https://manualmachine.com/sony/kv32fv16/8526490-schematic) (3-line and 3D combs, FV 16:9 mode)
+- [NTE7150 datasheet](https://web.archive.org/web/2023/https://www.nteinc.com/specs/7100to7199/pdf/nte7150.pdf) (chroma demodulation bandwidth; Internet Archive copy, NTE closed in 2024)
+- [RetroRGB: SNES version comparison](https://www.retrorgb.com/?p=968) and [shmups: SNES 2-CHIP filter mod](https://shmups.system11.org/viewtopic.php?p=1373128)
+- [nesdev: SNES version differences](https://snes.nesdev.org/wiki/Version_differences)
+- [ePanorama: phosphor decay times](https://www.epanorama.net/documents/video/phosphor_decay.html) and [color tube phosphors (Nichia table)](https://curtpalme.com/forum_archived/CRT%20Phosphors.pdf)

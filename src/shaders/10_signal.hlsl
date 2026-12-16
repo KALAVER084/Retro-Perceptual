@@ -1,0 +1,98 @@
+// 0) Salida del DAC de la consola (Super Nintendo de 2 chips): el S-PPU2 sube y baja despacio, y no igual:
+//    medido en una SHVC-CPU-01, unos 100 ns de subida y 250 ns de bajada (10-90 %); 1CHIP, unos 20 ns.
+//    Primer orden con una constante para subir y otra para bajar, por canal: lo claro deja estela a la derecha.
+//    Un hilo por línea, porque cada muestra depende de la anterior.
+[numthreads(64, 1, 1)] void csDac(uint3 id : SV_DispatchThreadID) {
+    uint y = id.x; if (y >= H) return;
+    float3 o = consolePix(0, y);
+    for (uint k = 0; k < N; k++) {
+        float3 c = consolePix(k, y);
+        o += (c - o) * lerp(float3(dacF, dacF, dacF), float3(dacR, dacR, dacR), step(o, c));
+        dstT[uint2(k, y)] = float4(o, 0);
+    }
+}
+// 1) El sistema genera la señal: varias muestras por píxel
+[numthreads(64, 1, 1)] void csEncode(uint3 id : SV_DispatchThreadID) {
+    uint k = id.x, y = id.y; if (k >= N || y >= H) return;
+    float3 c = dac != 0 ? srcT.Load(int3(k, y, 0)).rgb : consolePix(k, y);
+    if (cable == 3) { dstT[uint2(k, y)] = float4(cgaSignal(c, k), 0, 0, 0); return; }
+    if (nes) {
+        float4 q;
+        if (cable == 0) q = float4(nesSig(c, phaseAt(k, y) / TAU), 0, 0, 0);
+        else { float3 yuv = nesYUV(c); q = cable == 1 ? float4(yuv, 0) : float4(yuvToRgb(yuv), 0); }
+        dstT[uint2(k, y)] = q; return;
+    }
+    float Yv = dot(c, float3(0.299, 0.587, 0.114));
+    float U = 0.492 * (c.b - Yv), V = 0.877 * (c.r - Yv);
+    float4 o;
+    if (cable == 0) {
+        float ph = phaseAt(k, y), Cm = U * sin(ph) + V * cos(ph);
+        // con filtro del codificador, el brillo y el color salen por separado y se mezclan en la pasada siguiente
+        o = rP > 0 ? float4(Yv, Cm, 0, 0) : float4(Yv + Cm, 0, 0, 0);
+    }
+    else if (cable == 1) o = float4(Yv, U, V, 0);
+    else o = float4(c, 0);
+    dstT[uint2(k, y)] = o;
+}
+// 1b) Codificador de la consola: el brillo pasa por su filtro (respuesta causal del circuito) y se suma al color
+[numthreads(64, 1, 1)] void csPreY(uint3 id : SV_DispatchThreadID) {
+    uint k = id.x, y = id.y; if (k >= N || y >= H) return;
+    float a = 0;
+    for (int j = 0; j <= rP; j++) a += KP(j) * srcT.Load(int3(max((int)k - j, 0), y, 0)).x;
+    dstT[uint2(k, y)] = float4(a + srcT.Load(int3(k, y, 0)).y, 0, 0, 0);
+}
+// 1c) RF: la consola entra por la antena. El canal de TV limita el video a 4.2 MHz (entrada del modulador y
+//     filtro de frecuencia intermedia de la tele, con la trampa del sonido a 4.5 MHz), y al video se le suma
+//     ruido blanco del receptor: la "nieve". Se genera nuevo en cada cuadro y pasa por el mismo filtro del canal.
+//     rfN = ruido por muestra, ya escalado para que tras el filtro quede el ruido eficaz de la S/N elegida.
+uint pcgH(uint v) { uint st = v * 747796405u + 2891336453u; uint w = ((st >> ((st >> 28u) + 4u)) ^ st) * 277803737u; return (w >> 22u) ^ w; }
+float gaussN(uint k, uint y) {
+    uint ha = pcgH(k + pcgH(y + pcgH(rfSeed))), hb = pcgH(ha ^ 0x9e3779b9u);
+    float u1 = ((float)(ha >> 8) + 0.5) / 16777216.0, u2 = (float)(hb >> 8) / 16777216.0;
+    return sqrt(-2.0 * log(u1)) * cos(TAU * u2);
+}
+// primero la nieve, una muestra por punto (antes se recalculaba en cada toma del filtro: 255 veces más trabajo)
+[numthreads(64, 1, 1)] void csRfNoise(uint3 id : SV_DispatchThreadID) {
+    uint k = id.x, y = id.y; if (k >= N || y >= H) return;
+    dstT[uint2(k, y)] = float4(srcT.Load(int3(k, y, 0)).x + rfN * gaussN(k + 4096, y), 0, 0, 0);
+}
+// después el canal (señal y nieve juntas)
+[numthreads(64, 1, 1)] void csRf(uint3 id : SV_DispatchThreadID) {
+    uint k = id.x, y = id.y; if (k >= N || y >= H) return;
+    float acc = 0;
+    for (int j = -rR; j <= rR; j++) { int t = clamp((int)k + j, 0, (int)N - 1); acc += KR(j + rR) * srcT.Load(int3(t, y, 0)).x; }
+    dstT[uint2(k, y)] = float4(acc, 0, 0, 0);
+}
+// 2) El televisor separa brillo y color. Filtro de muesca: un paso de banda centrado en la
+//    subportadora saca el color y el brillo es lo que queda (pierde solo esa franja de detalle).
+//    Filtro peine: el color se toma de la diferencia con la línea anterior del mismo campo, donde
+//    la fase del color está invertida (NTSC estándar), y el brillo conserva casi todo su detalle.
+[numthreads(64, 1, 1)] void csSeparate(uint3 id : SV_DispatchThreadID) {
+    uint k = id.x, y = id.y; if (k >= N || y >= H) return;
+    float4 s0 = srcT.Load(int3(k, y, 0));
+    if (cable != 0 && cable != 3) { dstT[uint2(k, y)] = s0; return; }
+    int yp = (int)y - (ilace > 0.5 ? 2 : 1), yn = (int)y + (ilace > 0.5 ? 2 : 1);
+    bool useComb = comb > 0.5 && yp >= 0;
+    // peine de 3 líneas (teles de los 2000): la línea de arriba y la de abajo, C = (2·actual − arriba − abajo) / 4.
+    // Con la fase invertida en cada línea separa del todo; si avanza φ por línea (SNES, NES) deja (1 + cos φ) / 2 del
+    // color en el brillo: con φ = 1/3 de ciclo, una cuarta parte (el de 2 líneas deja la mitad).
+    bool comb3 = useComb && comb > 1.5 && yn < (int)H;
+    // Como en los receptores: el color se toma con un paso de banda de 2 a 4 MHz, y al brillo se le quita
+    // solo una franja estrecha alrededor de la subportadora (trampa). Lo que la trampa deja pasar de las
+    // bandas laterales del color queda en el brillo: son los puntos del dot crawl en los bordes.
+    float C = 0, T = 0;
+    for (int j = -rT; j <= rT; j++) {
+        int t = clamp((int)k + j, 0, (int)N - 1);
+        float v = srcT.Load(int3(t, y, 0)).x;
+        if (comb3) v = 0.25 * (2 * v - srcT.Load(int3(t, yp, 0)).x - srcT.Load(int3(t, yn, 0)).x);
+        else if (useComb) v = 0.5 * (v - srcT.Load(int3(t, yp, 0)).x);
+        C += KF(j + rT) * v;
+    }
+    if (!useComb) for (int j2 = -rTr; j2 <= rTr; j2++) { int t = clamp((int)k + j2, 0, (int)N - 1); T += KT(j2 + rTr) * srcT.Load(int3(t, y, 0)).x; }
+    else T = C;
+    float ph = phaseAt(k, y);
+    // con el peine, la ráfaga de color de referencia pasa por el mismo filtro: la tele se engancha a ella,
+    // así que el tono se conserva (q0 = giro, q1 = ganancia inversa); el brillo queda con el residuo real
+    float rot = (useComb && !comb3 ? q0 : 0) + (nes ? NESROT : 0), gn = (comb3 ? q2 : (useComb ? q1 : 1)) * (nes ? NESACC : 1);
+    dstT[uint2(k, y)] = float4(s0.x - T, 2 * C * gn * sin(ph + rot), 2 * C * gn * cos(ph + rot), 0);
+}

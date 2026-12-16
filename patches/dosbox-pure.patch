@@ -1,0 +1,13 @@
+diff --git a/Makefile b/Makefile
+index 5e10063..160fd4c 100644
+--- a/Makefile
++++ b/Makefile
+@@ -87,7 +87,7 @@ else ifneq ($(ISMAC),)
+ else ifeq ($(platform),windows) # For MSYS2 only
+   OUTNAME := dosbox_pure_libretro.dll
+   CXX     ?= g++
+-  LDFLAGS := -Wl,--gc-sections -fno-ident
++  LDFLAGS := -Wl,--gc-sections -fno-ident -static-libstdc++ -static-libgcc -static
+ else ifeq ($(platform),vita)
+   OUTNAME := dosbox_pure_libretro_vita.a
+   CXX     := arm-vita-eabi-g++

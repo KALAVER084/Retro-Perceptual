@@ -1,0 +1,10 @@
+# Compiled program and cores: they go in the Releases, not in the repository
+*.exe
+*.dll
+*.o
+*.obj
+*.res
+*.zip
+# Windows
+Thumbs.db
+Desktop.ini

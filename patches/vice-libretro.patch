@@ -1,0 +1,12 @@
+diff --git a/Makefile b/Makefile
+index dd094a8..792122c 100644
+--- a/Makefile
++++ b/Makefile
+@@ -402,6 +402,7 @@ else ifneq (,$(findstring armv,$(platform)))
+ 
+ # Wincross64
+ else ifeq ($(platform), wincross64)
++   COMMONFLAGS += -DNEED_STRCASESTR
+    AR = x86_64-w64-mingw32-ar
+    CC = x86_64-w64-mingw32-gcc
+    CXX = x86_64-w64-mingw32-g++
