@@ -1,13 +1,13 @@
 # Retro Perceptual
 
-A standalone Windows emulator frontend (libretro) that reproduces the physical chain that formed the image on a CRT
-television or monitor: from the console's electrical signal, through the cable and the TV's circuits, to a measured
-electron beam drawing on phosphor through the tube's mask.
+A CRT simulator for Windows with built-in emulation (libretro cores) for 16 classic systems. It reproduces the
+physical chain that formed the image on a CRT television or monitor: from the console's electrical signal, through the
+cable and the TV's circuits, to a measured electron beam drawing on phosphor through the tube's mask.
 
 Every stage is grounded in equations, datasheets, patents or explicitly documented assumptions.
 
-**Current release: 1.0.0-beta.1** (first public beta). Saturn, GameCube and both video recorders are the least tested
-parts; reports are very welcome.
+**Current release: 1.0.0-beta.1** (first public beta). **[Download it from Releases](https://github.com/KALAVER084/Retro-Perceptual/releases/tag/v1.0.0-beta.1)**.
+Saturn, GameCube and both video recorders are the least tested parts; reports are very welcome.
 
 ![Super Metroid on a Sony Trinitron over composite](docs/images/metroid-compuesto.jpg)
 *Super Metroid (Super Nintendo) over composite on a Sony Trinitron, full screen. Screenshots are the program's own
@@ -143,7 +143,7 @@ refreshes, which is enough to turn these estimates into real requirements.
 
 ## Getting started
 
-1. Download the latest release and unzip the whole folder (the program and the core `.dll` files stay together).
+1. Download the [latest release](https://github.com/KALAVER084/Retro-Perceptual/releases) and unzip the whole folder (the program and the core `.dll` files stay together).
 2. Open `Retro Perceptual.exe` and drag a game onto the window, or use **File > Open game**.
 3. Press **F3** for picture settings and pick a TV under **TV (make and model)**.
 
@@ -201,7 +201,9 @@ Comparisons against photos of real TVs (a Sony KV-27S22 over RGB, a WEGA KV-27FS
 ## Why these systems and TVs
 
 The cores were chosen for nostalgia or to test different video signals; the TV and monitor profiles are the best or
-best-known models of each kind. Many systems and sets are missing, and adding them is one of the best ways to
+best-known models of each kind. Unlike a general libretro frontend such as RetroArch, other cores cannot be loaded:
+each system needs its own signal data (pixel clock, color subcarrier, encoder), so the list of systems is built into
+the program. Many systems and sets are missing, and adding them is one of the best ways to
 contribute: see [CONTRIBUTING.md](CONTRIBUTING.md) for the data each one needs.
 
 ## Related projects
