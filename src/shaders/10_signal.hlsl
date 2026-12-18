@@ -80,19 +80,52 @@ float gaussN(uint k, uint y) {
     // Como en los receptores: el color se toma con un paso de banda de 2 a 4 MHz, y al brillo se le quita
     // solo una franja estrecha alrededor de la subportadora (trampa). Lo que la trampa deja pasar de las
     // bandas laterales del color queda en el brillo: son los puntos del dot crawl en los bordes.
-    float C = 0, T = 0;
+    // peine adaptable (compilación 127): la parte fraccionaria de comb lo enciende
+    bool adapt = useComb && frac(comb) > 0.1;
+    float C = 0, Cr = 0, T = 0;
     for (int j = -rT; j <= rT; j++) {
         int t = clamp((int)k + j, 0, (int)N - 1);
-        float v = srcT.Load(int3(t, y, 0)).x;
+        float v = srcT.Load(int3(t, y, 0)).x, vr = v;
         if (comb3) v = 0.25 * (2 * v - srcT.Load(int3(t, yp, 0)).x - srcT.Load(int3(t, yn, 0)).x);
         else if (useComb) v = 0.5 * (v - srcT.Load(int3(t, yp, 0)).x);
-        C += KF(j + rT) * v;
+        C += KF(j + rT) * v; Cr += KF(j + rT) * vr;
     }
-    if (!useComb) for (int j2 = -rTr; j2 <= rTr; j2++) { int t = clamp((int)k + j2, 0, (int)N - 1); T += KT(j2 + rTr) * srcT.Load(int3(t, y, 0)).x; }
-    else T = C;
+    if (!useComb || adapt) for (int j2 = -rTr; j2 <= rTr; j2++) { int t = clamp((int)k + j2, 0, (int)N - 1); T += KT(j2 + rTr) * srcT.Load(int3(t, y, 0)).x; }
     float ph = phaseAt(k, y);
     // con el peine, la ráfaga de color de referencia pasa por el mismo filtro: la tele se engancha a ella,
     // así que el tono se conserva (q0 = giro, q1 = ganancia inversa); el brillo queda con el residuo real
     float rot = (useComb && !comb3 ? q0 : 0) + (nes ? NESROT : 0), gn = (comb3 ? q2 : (useComb ? q1 : 1)) * (nes ? NESACC : 1);
-    dstT[uint2(k, y)] = float4(s0.x - T, 2 * C * gn * sin(ph + rot), 2 * C * gn * cos(ph + rot), 0);
+    float Yc = s0.x - (useComb ? C : T);
+    float2 uv = 2 * C * gn * float2(sin(ph + rot), cos(ph + rot));
+    if (adapt) {
+        // Lógica de la patente de Raytheon (US 5,663,771): el color del peine es "legal" si no supera al de un simple
+        // paso de banda ni en amplitud ni en fase; si no, se usa el paso de banda (con la muesca en el brillo), con un
+        // fundido entre los dos. Amplitud y fase se estiman demodulando ~2 ciclos de subportadora (ventana de Hann).
+        // Los umbrales (25 % de exceso, 60° de desfase) no están en la patente: son estimados.
+        int W = clamp((int)ceil(spc), 2, 12);
+        float2 zc = 0, zb = 0, se = 0; float ws = 0, sx = 0, sxc = 0;
+        for (int j3 = -W; j3 <= W; j3++) {
+            int t = clamp((int)k + j3, 0, (int)N - 1);
+            float w = 0.5 + 0.5 * cos(3.14159265 * j3 / (W + 1)), p = phaseAt(t, y);
+            float x = srcT.Load(int3(t, y, 0)).x, xc;
+            if (comb3) xc = 0.25 * (2 * x - srcT.Load(int3(t, yp, 0)).x - srcT.Load(int3(t, yn, 0)).x);
+            else xc = 0.5 * (x - srcT.Load(int3(t, yp, 0)).x);
+            float2 e = float2(cos(p), -sin(p));
+            zb += w * x * e; zc += w * xc * e; ws += w; se += w * e; sx += w * x; sxc += w * xc;
+        }
+        // quitar el brillo medio de la ventana (si no, se cuela en la estimación del color)
+        zb -= sx / ws * se; zc -= sxc / ws * se;
+        // deshacer la ganancia compleja del peine para comparar con el paso de banda
+        if (comb3) zc *= q2;
+        else zc = q1 * float2(zc.x * cos(q0) + zc.y * sin(q0), -zc.x * sin(q0) + zc.y * cos(q0));
+        float mb = length(zb), mc = length(zc), kk = 1;
+        if (max(mb, mc) > 0.02 * ws) {
+            float r = mc / max(mb, 1e-6), cd = dot(zc, zb) / max(mb * mc, 1e-9);
+            kk = saturate((1.25 - r) * 4) * saturate((cd - 0.5) * 2);
+        }
+        float rb = nes ? NESROT : 0, gb = nes ? NESACC : 1;
+        float2 uvb = 2 * Cr * gb * float2(sin(ph + rb), cos(ph + rb));
+        Yc = lerp(s0.x - T, Yc, kk); uv = lerp(uvb, uv, kk);
+    }
+    dstT[uint2(k, y)] = float4(Yc, uv, 0);
 }

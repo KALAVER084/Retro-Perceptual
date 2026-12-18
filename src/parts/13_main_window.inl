@@ -41,6 +41,19 @@ static void updateMenu() {
     CheckMenuItem(gMenu, M_SCR, gScrOn ? MF_CHECKED : MF_UNCHECKED);
     for (int r = 0; r < 4; r++) CheckMenuItem(gMenu, M_EXPRES0 + r, gExpRes == r ? MF_CHECKED : MF_UNCHECKED);
 }
+// Pantalla completa: la ventana cubre el monitor justo. La prueba de la compilación 124 (una línea de más con F8, para
+// que la compusiera el escritorio) se quitó en la 129: Windows seguía usando el plano superpuesto, y los refrescos
+// perdidos con F8 venían de la frecuencia variable del monitor (G-SYNC), no de la pantalla completa.
+static void fullPos(const MONITORINFO& mi, UINT fl) {
+    int w = mi.rcMonitor.right - mi.rcMonitor.left, h = mi.rcMonitor.bottom - mi.rcMonitor.top;
+    SetWindowPos(gWnd, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top, w, h, fl);
+    logf("Pantalla completa: %dx%d\n", w, h);
+}
+static void refitFull() {   // al prender o apagar F8 ya en pantalla completa
+    if (!gFull) return;
+    MONITORINFO mi{ sizeof(mi) };
+    if (GetMonitorInfoW(MonitorFromWindow(gWnd, MONITOR_DEFAULTTOPRIMARY), &mi)) fullPos(mi, SWP_NOOWNERZORDER);
+}
 static void toggleFull() {
     DWORD st = GetWindowLongW(gWnd, GWL_STYLE);
     if (!gFull) {
@@ -48,7 +61,7 @@ static void toggleFull() {
         if (GetWindowPlacement(gWnd, &gPrevPl) && GetMonitorInfoW(MonitorFromWindow(gWnd, MONITOR_DEFAULTTOPRIMARY), &mi)) {
             SetMenu(gWnd, nullptr);
             SetWindowLongW(gWnd, GWL_STYLE, st & ~WS_OVERLAPPEDWINDOW);
-            SetWindowPos(gWnd, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right - mi.rcMonitor.left, mi.rcMonitor.bottom - mi.rcMonitor.top, SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+            fullPos(mi, SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
             gFull = true; gCurMove = 0;   // el puntero se oculta solo sobre la imagen y reaparece al mover el ratón
         }
     } else {
@@ -154,6 +167,10 @@ static double dwmHz() {
 static DWORD gDiagUntil = 0; static int gDiagLines = 0;
 static double gTWait = 0, gTProc = 0, gTDraw = 0, gTPres = 0; static int gNProc = 0;
 static int gMissN = 0;   // refrescos perdidos desde que arrancó el programa
+// Menús y ventanas propias (F3, mandos, abrir juego, la barra de menús) frenan el bucle o hacen que Windows deje de
+// presentar directo unos instantes: eso no es un refresco perdido del monitor. Hasta este momento no se cuentan
+// (compilación 131: antes soltaban F8 como si fuera G-SYNC y no volvía a engancharse).
+static DWORD gUiQuietUntil = 0;
 static DWORD gLockT = 0;  // cuándo se enganchó F8 (los refrescos perdidos del cambio no cuentan)
 static int gDeferRuns = 0;   // F8 enganchado: cuadros a emular después de presentar (ver el bucle principal)
 static int gDeferStart = 0; static bool gDeferProc = false; static bool gProcLate = false; static volatile bool gDeferJob = false;   // ídem con el hilo aparte
@@ -180,6 +197,7 @@ static void diagMem(char* out, size_t n) {
 }
 static void toggleBeam() {
     cfg.beam = !cfg.beam; saveCfg(); syncSettings();
+    refitFull();
     gMsg = cfg.beam ? T(L"Barrido del haz (experimental): activado; mejor en pantalla completa, 120 Hz o más") : T(L"Barrido del haz: desactivado"); gMsgUntil = GetTickCount() + 2500; setTitle(gMsg.c_str());
 }
 static double smPeriod() {   // un campo (o dos si la imagen es entrelazada), en µs de la tele
@@ -641,7 +659,9 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR, int show) {
             static DWORD mw0 = GetTickCount(), relockAt = 0; static int mwBase = 0; bool storm = false;
             static bool stormFull = false, stormBeam = false;
             if (relockAt == 0xFFFFFFFFu && (gFull != stormFull || (stormBeam && !cfg.beam))) { relockAt = GetTickCount() + 1000; stormBeam = false; }
-            if (GetTickCount() - mw0 >= 2000) { int m = gMissN - mwBase; mwBase = gMissN; mw0 = GetTickCount(); storm = locked && m > 24 && gFrameCount > 300; }
+            if (GetForegroundWindow() != gWnd) gUiQuietUntil = GetTickCount() + 1500;
+            if (GetTickCount() < gUiQuietUntil) { mwBase = gMissN; mw0 = GetTickCount(); }
+            else if (GetTickCount() - mw0 >= 2000) { int m = gMissN - mwBase; mwBase = gMissN; mw0 = GetTickCount(); storm = locked && m > 24 && gFrameCount > 300; }
             // el sonido corrige hasta ±0.5 %: solo se engancha con margen dentro de ese rango.
             // Engancharse al refresco solo hace falta para la simulación del barrido del haz. Sin ella se va siempre
             // a tiempo real: un refresco perdido mientras está enganchado retrasa el juego y vacía el sonido (los
@@ -667,8 +687,14 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR, int show) {
                 if (storm) {
                     relockAt = 0xFFFFFFFFu; stormFull = gFull; stormBeam = true;
                     logf("Ritmo: tiempo real por refrescos perdidos (presentaciones %.1f/s); no se reintenta hasta cambiar a ventana o pantalla completa, o apagar y prender F8\n", hz);
-                    static std::wstring m; m = T(L"F8: este monitor pierde refrescos con el barrido; se apagó el enganche (prueba en ventana)");
-                    gMsg = m; gMsgUntil = GetTickCount() + 6000; setTitle(m.c_str());
+                    logf("Ritmo: causa más probable, la frecuencia variable del monitor (G-SYNC, FreeSync o frecuencia dinámica de Windows); F8 necesita una frecuencia fija\n");
+                    static std::wstring m; m = T(L"F8 pierde refrescos: si el monitor usa G-SYNC, FreeSync o frecuencia dinámica, ponlo en frecuencia fija y vuelve a prender F8");
+                    gMsg = m; gMsgUntil = GetTickCount() + 10000; setTitle(m.c_str());
+                }
+                else if (hzGone) {
+                    logf("Ritmo: tiempo real (monitor %.2f Hz, juego %.3f); la frecuencia medida del monitor cambia: ¿G-SYNC, FreeSync o frecuencia dinámica?\n", hzL, fps);
+                    static std::wstring m; m = T(L"F8: la frecuencia del monitor cambia (G-SYNC, FreeSync o frecuencia dinámica); ponla fija para el barrido");
+                    gMsg = m; gMsgUntil = GetTickCount() + 10000; setTitle(m.c_str());
                 }
                 else logf("Ritmo: tiempo real (monitor %.2f Hz, juego %.3f)\n", hzL, fps);
             }
@@ -820,6 +846,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR, int show) {
         }
         presents++; gPresN++;
         double t = now(), dt = t - lastPresent; lastPresent = t;
+        if (dt >= 0.1) gUiQuietUntil = GetTickCount() + 1500;   // el bucle estuvo parado (menú, cuadro de diálogo)
         // ¿Se perdió un refresco de verdad? Windows dice en qué refresco del monitor salió cada presentación (DXGI).
         // Antes se adivinaba por el tiempo entre vueltas (más de 1.6 refrescos) y muchos "perdidos" de 6.7 a 7.1 ms
         // no lo eran: el ciclo saltaba una franja sin necesidad y eso era el destello (registros de la 83 y la 84).
@@ -835,9 +862,22 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR, int show) {
                 }
                 if (st.PresentCount != lastPC) { lastPC = st.PresentCount; lastRC = st.SyncRefreshCount; }
             } else if (statsState == 0 && presents > 600) { statsState = 2; logf("Refrescos perdidos: Windows no da estadísticas, se miden por tiempo\n"); }
+            // Modo en que Windows presenta (prueba de la 124): compuesto por el escritorio, plano superpuesto u otro.
+            {   static IDXGISwapChainMedia* med = nullptr; static int medState = 0, lastMode = -1; static bool lastFull = false;
+                if (medState == 0) medState = SUCCEEDED(swap->QueryInterface(__uuidof(IDXGISwapChainMedia), (void**)&med)) && med ? 1 : 2;
+                DXGI_FRAME_STATISTICS_MEDIA sm{};
+                if (medState == 1 && presents % 60 == 0 && SUCCEEDED(med->GetFrameStatisticsMedia(&sm))) {
+                    int mo = (int)sm.CompositionMode;
+                    if (mo != lastMode || gFull != lastFull) {
+                        static const char* nm[] = { "compuesto por el escritorio", "plano superpuesto", "ninguno (directo)", "falla de composición" };
+                        logf("Presentación: %s (%s, F8 %s)\n", mo >= 0 && mo < 4 ? nm[mo] : "?", gFull ? "pantalla completa" : "ventana", cfg.beam ? "sí" : "no");
+                        lastMode = mo; lastFull = gFull;
+                    }
+                }
+            }
             if (statsState != 1 && sysHz > 0 && dt > 1.9 / sysHz) { missNow = true; missN = std::max(1, (int)floor(dt * sysHz + 0.5) - 1); }
         }
-        missUse = missNow && locked && !gSlowMo && GetTickCount() - gLockT > 500;
+        missUse = missNow && locked && !gSlowMo && GetTickCount() - gLockT > 500 && GetTickCount() >= gUiQuietUntil;
         {   gTrCur.gap = dt * 1000.0; gTrCur.sub = locked ? sub : -1; gTrCur.busy = gEmuBusy; gTr[gTrI] = gTrCur; gTrI = (gTrI + 1) % 16;
             static int dumpIn = 0; static double dumpDt = 0;
             if (dumpIn == 0 && missUse && gTrDumps < 6 && gFrameCount > 600) { dumpIn = 5; dumpDt = dt; }   // no al cargar el juego

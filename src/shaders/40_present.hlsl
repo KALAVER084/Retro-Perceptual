@@ -11,7 +11,7 @@ cbuffer F : register(b1) {
     float4 sm0, sm1, sm2;                  // cámara lenta: (activa, tiempo, línea, parte activa) (inicio horiz., primera línea, campo, entrelazado) (rojo, verde, azul, ayuda)
     float4 sm3;                            // cámara lenta: (exposición en µs de tele, ganancia, libre, libre)
     float4 gr;                             // rejilla: (terna en píxeles, paso vertical de las ranuras en píxeles, puente / paso, normalización)
-    float4 gr2;                            // rejilla: (ganancia del píxel más cubierto, 1 = lupa, libre, libre)
+    float4 gr2;                            // rejilla: (ganancia del píxel más cubierto, 1 = lupa, tamaño mínimo del punto, libre)
 };
 Texture2D<float4> beamT : register(t2);
 Texture2D<float4> rawT : register(t3);
@@ -38,7 +38,7 @@ float3 vertical(Texture2D<float4> t, float u, float ty) {
         for (int j = (int)floor(ty) - r; j <= (int)ceil(ty) + r; j++) {
             int jj = clamp(j, 0, (int)fH - 1); float d = j - ty;
             float3 L = t.SampleLevel(lin, float2(u, (jj + 0.5) / texH), 0).rgb;
-            float3 s = spotV * spotGrow(L), w3;
+            float3 s = spotV * spotGrow(L, gr2.z), w3;
             if (dbl) {
                 float da = d - 0.25, db = d + 0.25;
                 w3 = 0.5 * (exp(-da * da / (2 * s * s)) + exp(-db * db / (2 * s * s))) / (2.5066283 * s);
@@ -58,17 +58,18 @@ float3 vertical(Texture2D<float4> t, float u, float ty) {
 // Cámara lenta del haz. Apagado de cada fósforo del P22 tras el paso del haz (e en µs, 1 al pasar):
 // rojo Y2O2S:Eu exponencial, 10 % a los 850 µs; verde ZnS:Cu,Al,Au y azul ZnS:Ag, caída rápida al 10 % (35 µs y
 // 0.2 µs) y luego una cola larga (forma hiperbólica de los sulfuros de zinc)
+// Con los fósforos de 1953 (RCA CT-100) el verde de willemita es exponencial: va con la constante en negativo (sm2.y < 0).
 float3 phosDecay(float e) {
-    float g = 1 + e / sm2.y, b = 1 + e / sm2.z;
-    return float3(exp(-e / sm2.x), 1 / (g * g), 1 / (b * b));
+    float g = 1 + e / abs(sm2.y), b = 1 + e / sm2.z;
+    return float3(exp(-e / sm2.x), sm2.y < 0 ? exp(e / sm2.y) : 1 / (g * g), 1 / (b * b));
 }
 // Fracción de la luz de un paso del haz que cada fósforo ya emitió e µs después (0 al pasar, 1 al final del período P).
 // Integral de phosDecay, normalizada: cada fósforo entrega en total la luz del cuadro normal, aunque la reparta en
 // tiempos muy distintos (el azul en una fracción de µs, el rojo en más de un milisegundo).
 float3 phosCum(float e, float P) {
-    float3 t = sm2.xyz;
-    float3 c = float3(1 - exp(-e / t.x), 1 - 1 / (1 + e / t.y), 1 - 1 / (1 + e / t.z));
-    float3 n = float3(1 - exp(-P / t.x), 1 - 1 / (1 + P / t.y), 1 - 1 / (1 + P / t.z));
+    float3 t = sm2.xyz; bool ge = t.y < 0; float ty = abs(t.y);
+    float3 c = float3(1 - exp(-e / t.x), ge ? 1 - exp(-e / ty) : 1 - 1 / (1 + e / ty), 1 - 1 / (1 + e / t.z));
+    float3 n = float3(1 - exp(-P / t.x), ge ? 1 - exp(-P / ty) : 1 - 1 / (1 + P / ty), 1 - 1 / (1 + P / t.z));
     return c / n;
 }
 // Cámara de alta velocidad: luz emitida en la ventana de exposición que termina ahora (de e - D a e). Sumando las
@@ -79,7 +80,7 @@ float3 phosWindow(float e, float D, float P) {
 }
 // Peso vertical de una línea del haz (perfil gaussiano del punto, que crece con el brillo L); q: media línea en VGA
 float3 spotW(float3 L, float d, int q, bool dbl) {
-    float3 sg = spotV * spotGrow(L);
+    float3 sg = spotV * spotGrow(L, gr2.z);
     if (dbl) { float dd = d + (q ? 0.25 : -0.25); return exp(-dd * dd / (2 * sg * sg)) / (2.5066283 * sg) * 0.5; }
     return exp(-d * d / (2 * sg * sg)) / (2.5066283 * sg) * vScale;
 }

@@ -12,7 +12,7 @@ Texture2D<float4> dispT : register(t5);
 // potencia 8/3 de su tamaño (carga espacial; Morrell, RCA 1974), así que el tamaño crece con la potencia 3/8.
 // Con poca corriente no se achica más allá de un 35 % del tamaño en blanco (aberraciones de la lente; además
 // los fabricantes evitaban el punto muy chico por el moiré con la máscara y las líneas). 1 = blanco.
-float3 spotGrow(float3 L) { return max(pow(clamp(L, 0, 1.5), 0.375), 0.35); }
+float3 spotGrow(float3 L, float mn) { return max(pow(clamp(L, 0, 1.5), 0.375), mn); }   // mn: tamaño mínimo (ajuste, 0.35 por defecto)
 float lumaSig(float3 L) { return dot(pow(max(L, 0), 1.0 / gam), float3(0.299, 0.587, 0.114)); }
 float svmLuma(int t, uint y) {
     float B = 0;
@@ -34,7 +34,7 @@ float svmShift(int t, uint y) { return dispT.Load(int3(t, y, 0)).x; }
     for (int j = -rF - D; j <= rF + D; j++) {
         int t = clamp((int)k + j, 0, (int)N - 1);
         float3 L = srcT.Load(int3(t, y, 0)).rgb;
-        float3 s = pr1 > 0.5 ? max(sig0 * spotGrow(L), 0.6) : max(sig0 * (1 + bloom * min(L, 1.5)), 0.6);
+        float3 s = pr1 > 0.5 ? max(sig0 * spotGrow(L, bloom), 0.6) : max(sig0 * (1 + bloom * min(L, 1.5)), 0.6);
         float dx = (float)j;
         if (D > 0) dx += svmShift(t, y);                         // cada punto cae donde lo dejó el haz desviado
         a += L * exp(-dx * dx / (2 * s * s)) / (2.5066283 * s);
@@ -94,6 +94,10 @@ Texture2D<float4> haloSrc : register(t9);
 // aproximada con cuatro exponenciales (15, 60, 240 y 800 ms) y que se acaba hacia 1.5 s.
 // Cada término i es un filtro de primer orden: y_i += (a_i·L - y_i)(1 - d_i) por cuadro. Lo que se ve es
 // L·(1 - Σa_i) + Σy_i: con una imagen fija queda L (la luz total no cambia) y al apagarse algo queda Σa_i·d_i^k.
+// Fósforos de 1953 (RCA CT-100, compilación 132; tlP1 = 1): el rojo de fosfato de zinc y el verde de willemita caen
+// en exponencial al 10 % en 28 y 25 ms (RCA, TPM-1508A, 1961), casi dos campos; el azul ZnS:Ag en 22 µs, sin cola.
+// Entonces el segundo juego lleva el rojo en vez del azul, cada uno con un solo término de amplitud 1: el filtro
+// y += (L - y)(1 - d) por cuadro es la luz de una caída exponencial integrada en cada campo.
 cbuffer TL : register(b8) { float4 tlAg, tlAb, tlDg, tlDb; float tlRst, tlP1, tlP2, tlP3; };
 Texture2D<float4> tlInG : register(t13);
 Texture2D<float4> tlInB : register(t14);
@@ -103,11 +107,13 @@ RWTexture2D<float4> tlOutB : register(u4);
     uint k = id.x, y = id.y; if (k >= N || y >= H) return;
     float4 c = srcT.Load(int3(k, y, 0)); float3 L = max(c.rgb, 0);
     float4 g = tlRst > 0.5 ? tlAg * L.g : tlInG.Load(int3(k, y, 0));
-    float4 b = tlRst > 0.5 ? tlAb * L.b : tlInB.Load(int3(k, y, 0));
+    bool red = tlP1 > 0.5; float Lb = red ? L.r : L.b;
+    float4 b = tlRst > 0.5 ? tlAb * Lb : tlInB.Load(int3(k, y, 0));
     g = g * tlDg + tlAg * L.g * (1 - tlDg);
-    b = b * tlDb + tlAb * L.b * (1 - tlDb);
+    b = b * tlDb + tlAb * Lb * (1 - tlDb);
     tlOutG[uint2(k, y)] = g; tlOutB[uint2(k, y)] = b;
-    dstT[uint2(k, y)] = float4(c.r, c.g * (1 - dot(tlAg, 1)) + dot(g, 1), c.b * (1 - dot(tlAb, 1)) + dot(b, 1), c.a);
+    float sb = (red ? c.r : c.b) * (1 - dot(tlAb, 1)) + dot(b, 1);
+    dstT[uint2(k, y)] = float4(red ? sb : c.r, c.g * (1 - dot(tlAg, 1)) + dot(g, 1), red ? c.b : sb, c.a);
 }
 
 // Ventana de Windows por la tele (compilación 120). La ventana capturada se lleva a lo que recibía una tele NTSC de un

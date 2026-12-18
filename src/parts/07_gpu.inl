@@ -114,6 +114,7 @@ struct CBP {
     float kP[256]; int32_t rP, dac; float dacR, dacF;
     float kR[256]; float rfN; uint32_t rfSeed; int32_t rR, rfOn;
     float tintC, tintS, tp1, tp2;
+    float kQ[256]; int32_t rQ, iq; float iqC, iqS;   // demodulador I/Q (RCA CT-100): filtro propio de Q y eje de I
 };
 struct CBF { float rect[4]; float fW, fH, fN, sigV; float texW, texH, raw, pad; float beamBack, grille, beamK, beamSub; float gainB, prevOk, dimB, ssF; float cm[3][4]; float ovs, nesF, spotV, vScale; float eyeOn, ep1, ep2, ep3; float sm0[4], sm1[4], sm2[4], sm3[4]; float gr[4], gr2[4]; };
 static CBP gP{};
@@ -483,6 +484,9 @@ static void cgaConstants(bool late, float p[16][4], float k[4], float m[4]) {
 static bool gCgaLoaded = false;
 static double gFieldLines = 240;   // líneas del campo que se muestran (para el tamaño de cada línea en el monitor)
 static bool gHaloOk = false; static double gDispAspect = 4.0 / 3.0;
+// Curiosidad (compilación 134): multiplica la persistencia de los fósforos (cola y cámara lenta). No es física: el
+// dato medido es ×1. Nunca se guarda: cada vez que se abre el programa vuelve a ×1. Con ×0 no hay cola.
+static float gTailMul = 1.0f;
 static bool gSpotTube = false; static float gSpotV = 0.0f, gVScale = 1.0f;   // punto medido de tele (alto en filas)
 // Canal de color del televisor: paso de banda gaussiano entre 2.0 y 4.0 MHz (centro 3.0 MHz, ±1.0),
 // como los circuitos de toma de croma de los receptores; ganancia 1 en la subportadora (3.58 MHz).
@@ -500,8 +504,15 @@ static int chromaTakeoffKernel(double R, double spc, float* out) {
 static void tubeColorMatrix(int mode, float m[3][4]) {
     for (int i = 0; i < 3; i++) for (int j = 0; j < 4; j++) m[i][j] = (i == j) ? 1.0f : 0.0f;
     if (mode <= 0) return;
-    const double prim[3][2] = { { 0.630, 0.340 }, { 0.310, 0.595 }, { 0.155, 0.070 } };   // SMPTE C
-    const double wp[4][2] = { { 0.3127, 0.3290 }, { 0.283, 0.298 }, { 0.3127, 0.3290 }, { 0.281, 0.311 } }; // -, D93, D65, 9300K+27MPCD
+    // SMPTE C; en el modo 4, los fósforos medidos de una RCA ColorTrak de 1989 (colorímetro; PlainOldPants, foro de libretro)
+    const double smpteC[3][2] = { { 0.630, 0.340 }, { 0.310, 0.595 }, { 0.155, 0.070 } };
+    const double rca89[3][2] = { { 0.5986, 0.3562 }, { 0.3039, 0.5937 }, { 0.1532, 0.0664 } };
+    // modo 5 (compilación 132): P22 de sulfuro, silicato y fosfato de los primeros tubos de color (RCA, "Phosphors for
+    // Cathode-Ray Tubes", TPM-1508A, 1961): rojo Zn3(PO4)2:Mn, verde Zn2SiO4:Mn (willemita), azul ZnS:Ag; blanco del
+    // iluminante C, el de la norma de 1953. El verde y el rojo quedan fuera de sRGB: se recortan en tu monitor.
+    const double p22old[3][2] = { { 0.674, 0.326 }, { 0.218, 0.712 }, { 0.146, 0.052 } };
+    const double (*prim)[2] = mode == 4 ? rca89 : mode == 5 ? p22old : smpteC;
+    const double wp[6][2] = { { 0.3127, 0.3290 }, { 0.283, 0.298 }, { 0.3127, 0.3290 }, { 0.281, 0.311 }, { 0.280, 0.295 }, { 0.3101, 0.3162 } }; // -, D93, D65, 9300K+27MPCD, RCA medida, iluminante C
     double P[3][3], W[3] = { wp[mode][0] / wp[mode][1], 1.0, (1 - wp[mode][0] - wp[mode][1]) / wp[mode][1] };
     for (int c = 0; c < 3; c++) { double x = prim[c][0], y = prim[c][1]; P[0][c] = x / y; P[1][c] = 1.0; P[2][c] = (1 - x - y) / y; }
     // escala de cada primario para que R=G=B=1 dé el blanco: resolver P·S = W
@@ -720,12 +731,18 @@ static void updateChain() {
     bool tvPeak = (isTV(gSys) || cga) && gP.cable != 2;      // el realce lo aplicaba el televisor a la luminancia
     gP.rY = causalKernel(cfg.bwY, R, tvPeak ? (double)cfg.peak : NAN, 2.5, gP.kY);   // f0 = 2.5 MHz (el mínimo del CXA2025AS)
     gP.rC = causalKernel(cfg.bwC, R, NAN, 1.0, gP.kC);
+    // Demodulador I/Q de la norma de 1953 (decodificador 9, RCA CT-100): el croma se gira a los ejes I (123°) y Q (33°);
+    // I usa el filtro del croma (1.5 MHz en su perfil) y Q un pasabajos de 0.5 MHz (Kirkwood y Torre, 1954)
+    memset(gP.kQ, 0, sizeof(gP.kQ)); gP.iq = (cfg.dec == 9 && !cga && gP.cable != 2) ? 1 : 0;
+    gP.rQ = gP.iq ? causalKernel(0.5, R, NAN, 1.0, gP.kQ) : 0;
+    gP.iqC = (float)cos(123.0 * 3.141592653589793 / 180.0); gP.iqS = (float)sin(123.0 * 3.141592653589793 / 180.0);
     memset(gP.kT, 0, sizeof(gP.kT));
     bool compo = gP.cable == 0 || gP.cable == 3;
     gP.rT = compo ? chromaTakeoffKernel(R, gP.spc, gP.kF) : 0;          // color: 2 a 4 MHz
     gP.rTr = bandpassKernel(cfg.notch, R, gP.spc, gP.kT);   // trampa del brillo: ±notch (también la usa el SVM, con cualquier cable)
     // en la CGA y la Mega Drive la fase se repite en cada línea: un peine borraría el color
-    gP.comb = (cga || fabsf(gP.lineStep) < 1e-3f) ? 0.0f : (float)cfg.comb;
+    // el peine adaptable viaja en la parte fraccionaria (+0.25) para no cambiar el bloque de constantes
+    gP.comb = (cga || fabsf(gP.lineStep) < 1e-3f) ? 0.0f : (float)cfg.comb + (cfg.comb && cfg.combAd ? 0.25f : 0.0f);
     gP.nes = gSys == SYS_NES && !cga;
     {   static double lastR = -1; static float kp[256]; static int rp = 0;   // codificador de la Mega Drive
         static int lastS = -1;
@@ -755,13 +772,15 @@ static void updateChain() {
     gP.dm[6] = (isTV(gSys) && cfg.setup) ? 0.075f : 0.0f;
     // SVM: desplazamiento máximo ~1.4 mm en un tubo de 29" (bobina de 1.7 mm/A con 0.8 A, patentes de Thomson y
     // Matsushita) sobre unos 550 mm de ancho visible = 0.12 µs de la línea; subida del brillo 0.35 / ancho de banda
-    // Rango de los datos: sensibilidad de la bobina de 1 a 3 mm/A en el centro (RCA; Thomson, al menos 1.7 mm/A) y corriente
-    // de hasta 1.4 A pico a pico (Thomson): desplazamiento máximo de 0.7 a 2.1 mm, 0.07 a 0.20 µs en una tele de 27"
+    // Dato: bobina de Videocolor/Thomson (US 5,223,769): ~1.7 mm/A, ~1.3 A como máximo, ~2.2 mm de desvío; el valor en µs
+    // depende del ancho de cada tele (ver Cfg::svmUs y svmForInches)
     gP.svm = (isTV(gSys) && cfg.svm) ? (float)(cfg.svmUs * R) : 0.0f;
     gP.svmT = (float)(0.35 / std::max(cfg.bwY, 1.0f) * R);
-    // ABL: límite 1.4 mA / (4 mA × 0.75 del tiempo con imagen) = 0.47 de luz media; constante de tiempo ~0.1 s (estimada)
+    // ABL: límite 1.4 mA / (4 mA × 0.75 del tiempo con imagen) = 0.47 de luz media. Constante de tiempo 55 ms (compilación
+    // 126): Sony US 3,980,822 da 50 a 60 ms para el limitador de corriente media, unos 3 o 4 campos (antes 0.1 s estimado).
+    // Su segundo limitador, de picos (~50 µs, umbral mucho más alto), no se modela.
     gP.pr2 = 1.4f / (4.0f * 0.75f);
-    { double fps = gAv.timing.fps > 1 ? gAv.timing.fps : 60.0; gP.pr3 = (float)(1.0 - exp(-1.0 / (fps * 0.1))); }
+    { double fps = gAv.timing.fps > 1 ? gAv.timing.fps : 60.0; gP.pr3 = (float)(1.0 - exp(-1.0 / (fps * 0.055))); }
     if (cga) {
         static bool done = false; if (!done) { cgaConstants(false, gP.cgaP, gP.cgaK, gP.cgaM); done = true; }
         gP.framePhase = -(0.125f + gP.cgaM[3]);   // fase del decodificador, enganchada a la ráfaga de la CGA
@@ -792,7 +811,7 @@ static void updateChain() {
         if (gWide16) { sH *= 4.0f / 3.0f; sV *= 4.0f / 3.0f; }
         // en 480i una línea del campo ocupa 2 filas de la imagen; el punto se mide en líneas del campo
         double pixPerLine = (isRetro2D(gSys) || pcMon) ? pixPerScan : pixPerScan / physLinesPerLine;
-        gP.sig0 = (float)(sH * pixPerLine * spp); gP.pr1 = 1.0f; gP.bloom = 0.0f;
+        gP.sig0 = (float)(sH * pixPerLine * spp); gP.pr1 = 1.0f; gP.bloom = cfg.spotMin;   // en modo físico, bloom lleva el tamaño mínimo del punto
         gP.rF = (int)ceilf(3.5f * std::max(gP.sig0 * 1.17f, 0.6f)); if (gP.rF > 127) gP.rF = 127;
         gSpotV = (float)(sV / physLinesPerLine); gVScale = (float)physLinesPerLine;
     } else {
@@ -901,18 +920,26 @@ static void processFrame() {
         dispatchPass(csSvm, 2, 0);
         ctx->CSSetShaderResources(5, 1, &tS[0]);
     }
-    bool tail = cfg.tail && gSpotTube && csTl && cbTl && tailTex();
+    {   static float lastMul = 1.0f;
+        if (gTailMul != lastMul) { lastMul = gTailMul; logf("Curiosidad (no es física): persistencia del fósforo ×%.2f\n", gTailMul); } }
+    bool tail = cfg.tail && gTailMul > 0 && gSpotTube && csTl && cbTl && tailTex();
     if (!tail) { dispatchPass(csBeam, 2, gCur); gTailOn = false; }
     else {
         // haz a la textura 1 (libre desde la decodificación) y la cola la lleva a la del cuadro actual
         dispatchPass(csBeam, 2, 1);
         { ID3D11ShaderResourceView* n = nullptr; ctx->CSSetShaderResources(5, 1, &n); }
-        bool rst = !gTailOn || tlN != gP.N || tlHh != gP.H;
+        static int tlColor = -1;   // al cambiar de fósforos la cola empieza de nuevo
+        bool rst = !gTailOn || tlN != gP.N || tlHh != gP.H || tlColor != (cfg.color == 5);
+        tlColor = cfg.color == 5;
         bool hold = gTailHold && !rst;
         int in = hold ? 1 - tlCur : tlCur, out = hold ? tlCur : 1 - tlCur;
         double fps = gAv.timing.fps > 1 ? gAv.timing.fps : 60.0;
-        CBTL c{}; for (int i = 0; i < 4; i++) {
-            float d = (float)exp(-1000.0 / fps / TL_TAU[i]);
+        CBTL c{};
+        if (cfg.color == 5) {   // fósforos de 1953 (RCA CT-100): verde y rojo exponenciales, 10 % a los 25 y 28 ms
+            c.ag[0] = 1; c.dg[0] = (float)exp(-1000.0 / fps / (25.0 / log(10.0) * gTailMul));
+            c.ab[0] = 1; c.db[0] = (float)exp(-1000.0 / fps / (28.0 / log(10.0) * gTailMul)); c.p1 = 1;
+        } else for (int i = 0; i < 4; i++) {
+            float d = (float)exp(-1000.0 / fps / (TL_TAU[i] * gTailMul));
             c.ag[i] = TL_AG[i]; c.ab[i] = TL_AB[i]; c.dg[i] = d; c.db[i] = d;
         }
         c.rst = rst ? 1.0f : 0.0f;
@@ -1312,6 +1339,45 @@ static double grCov(double a, double lo, double hi, double P) {
     for (int j = -1; j <= 1; j++) s += std::max(0.0, std::min(a + 1, hi + j * P) - std::max(a, lo + j * P));
     return s;
 }
+// Máscara de puntos en triángulo (monitores de DOS desde la compilación 115; la RCA CT-100 desde la 132): pitch es el
+// paso de puntos (distancia en diagonal entre dos puntos del mismo color) y pxmm, píxeles por mm del tubo
+static void dotMaskParams(CBF& f, double pitch, double pxmm, bool quiet) {
+    // Las filas de puntos van cada medio paso y el dibujo se redondea a píxeles enteros para que no lata contra la
+    // pantalla (la fila se repite cada 3 puntos, rojo, azul, verde; en vertical, cada paso). Hasta la compilación 132 se
+    // apagaba con filas de menos de 2.5 píxeles; el muestreo por área a tamaño real deja franjas de moiré de 5 a 7 % de
+    // brillo (prueba de la 133), así que desde la 133 se dibuja redondeado si las filas quedan en 2 píxeles o más y el
+    // redondeo cambia el tamaño 15 % como mucho (filas y terna horizontal). Si no, se apaga: solo con la lupa.
+    double rowsE = pitch * pxmm / 2, X3e = 3 * pitch / sqrt(3.0) * pxmm;
+    double rowsI = std::max(1.0, floor(rowsE + 0.5)), X3 = std::max(3.0, floor(X3e + 0.5));
+    double eR = rowsI / rowsE - 1, eX = X3 / X3e - 1;
+    bool fits = rowsI >= 2 && fabs(eR) <= 0.15 && fabs(eX) <= 0.15;
+    static double lastD = -1;
+    if (!quiet && fabs(rowsE - lastD) > 0.01) { lastD = rowsE;
+        logf("máscara de puntos: filas a %.2f píxeles, dibujadas a %.0f (%+.0f %%), terna horizontal %.2f a %.0f (%+.0f %%)%s\n",
+             rowsE, rowsI, eR * 100, X3e, X3, eX * 100, fits ? "" : " (no cabe: apagada)"); }
+    if (!fits) return;
+    double Vp = 2 * rowsI;
+    double d = X3 / 3, r = sqrt(0.6 * d * (Vp / 2) / 3.14159265358979);
+    // promedio y pico de la cobertura por píxel, con el mismo muestreo de 4 × 4 que la tarjeta
+    double sum = 0, peak = 0; int np = 0;
+    for (int ty = 0; ty < (int)Vp; ty++) for (int tx = 0; tx < (int)X3; tx++) {
+        double cov[3] = { 0, 0, 0 };
+        for (int sy = 0; sy < 4; sy++) for (int sx = 0; sx < 4; sx++) {
+            double qx = tx + (sx + 0.5) / 4, qy = ty + (sy + 0.5) / 4, k0 = floor(qy / (Vp / 2) + 0.5);
+            for (int dk = -1; dk <= 1; dk++) {
+                double k = k0 + dk, odd = k - 2 * floor(k / 2), off = odd * d / 2, n0 = floor((qx - off) / d + 0.5);
+                for (int dn = -1; dn <= 1; dn++) {
+                    double n = n0 + dn, c = n - odd; c -= 3 * floor(c / 3);
+                    double ex = qx - (off + n * d), ey = qy - k * Vp / 2;
+                    if (ex * ex + ey * ey < r * r) cov[(int)(c + 0.5)] += 1.0 / 16;
+                }
+            }
+        }
+        for (int c = 0; c < 3; c++) { sum += cov[c]; peak = std::max(peak, cov[c]); } np += 3;
+    }
+    double norm = sum / np;
+    f.grille = 3.0f; f.gr[0] = (float)d; f.gr[1] = (float)Vp; f.gr[2] = (float)r; f.gr[3] = (float)norm; f.gr2[0] = (float)(peak / norm);
+}
 static void grilleParams(CBF& f, float tubeHpx, bool quiet = false) {
     f.grille = 0;
     if (!gGrilleOn || !gSpotTube || gRaw) return;
@@ -1336,41 +1402,14 @@ static void grilleParams(CBF& f, float tubeHpx, bool quiet = false) {
             f.grille = 1.0f; f.gr[0] = (float)P; f.gr[1] = 1; f.gr[2] = 0; f.gr[3] = 0.2f; f.gr2[0] = (float)(mh / 0.2);
             return;
         }
-        // cabe si las filas de puntos (medio paso) quedan a 2.5 píxeles o más: a tamaño normal ninguno de los cuatro
-        // llega (el 5153 tiene 2.9 píxeles por terna en horizontal pero sus filas quedan a 1.7), solo con la lupa
-        double rows = pitch * pxmm / 2;
-        static double lastD = -1;
-        if (!quiet && fabs(rows - lastD) > 0.01) { lastD = rows; logf("máscara de puntos: filas a %.2f píxeles%s\n", rows, rows < 2.5 ? " (no caben: apagada)" : ""); }
-        if (rows < 2.5) return;
-        // la fila de puntos se repite cada 3 puntos (rojo, azul, verde) y el dibujo cada paso en vertical: los dos se
-        // redondean a píxeles enteros para que no lata contra la pantalla (la forma se deforma menos de medio píxel)
-        double X3 = std::max(3.0, floor(3 * pitch / sqrt(3.0) * pxmm + 0.5)), Vp = std::max(2.0, 2 * floor(pitch * pxmm / 2 + 0.5));
-        double d = X3 / 3, r = sqrt(0.6 * d * (Vp / 2) / 3.14159265358979);
-        // promedio y pico de la cobertura por píxel, con el mismo muestreo de 4 × 4 que la tarjeta
-        double sum = 0, peak = 0; int np = 0;
-        for (int ty = 0; ty < (int)Vp; ty++) for (int tx = 0; tx < (int)X3; tx++) {
-            double cov[3] = { 0, 0, 0 };
-            for (int sy = 0; sy < 4; sy++) for (int sx = 0; sx < 4; sx++) {
-                double qx = tx + (sx + 0.5) / 4, qy = ty + (sy + 0.5) / 4, k0 = floor(qy / (Vp / 2) + 0.5);
-                for (int dk = -1; dk <= 1; dk++) {
-                    double k = k0 + dk, odd = k - 2 * floor(k / 2), off = odd * d / 2, n0 = floor((qx - off) / d + 0.5);
-                    for (int dn = -1; dn <= 1; dn++) {
-                        double n = n0 + dn, c = n - odd; c -= 3 * floor(c / 3);
-                        double ex = qx - (off + n * d), ey = qy - k * Vp / 2;
-                        if (ex * ex + ey * ey < r * r) cov[(int)(c + 0.5)] += 1.0 / 16;
-                    }
-                }
-            }
-            for (int c = 0; c < 3; c++) { sum += cov[c]; peak = std::max(peak, cov[c]); } np += 3;
-        }
-        double norm = sum / np;
-        f.grille = 3.0f; f.gr[0] = (float)d; f.gr[1] = (float)Vp; f.gr[2] = (float)r; f.gr[3] = (float)norm; f.gr2[0] = (float)(peak / norm);
+        dotMaskParams(f, pitch, pxmm, quiet);
         return;
     }
     int slot; float pitch, inch;
     if (gSys == SYS_ARC) { slot = 1; pitch = 0.74f; inch = 18.0f; }        // Wells-Gardner K7000 de 19" (18" visibles): tubo Zenith de ranuras, 0.74 mm (A48ACB32X)
     else if (gSys == SYS_NAO) { slot = 1; pitch = 0.80f; inch = 27.0f; }   // Nanao de 29" (tubo de 68 cm): ranuras, 0.80 mm en el centro (A68KZN696X, el de la MS-2930)
     else { const TvMask& m = TV_MASKS[gTvModel]; slot = m.slot; pitch = m.pitch; inch = gTvModel > 0 ? TV_MODELS[gTvModel].inches : gView.tvIn; }
+    if (slot == 2) { dotMaskParams(f, pitch, tubeHpx / (0.6 * 25.4 * inch), quiet); return; }   // máscara de puntos (RCA CT-100)
     double pxmm = tubeHpx / (0.6 * 25.4 * inch), Pf = pitch * pxmm;
     static double lastP = -1;
     if (!quiet && fabs(Pf - lastP) > 0.01) { lastP = Pf; logf("rejilla: %.2f píxeles por terna%s\n", Pf, Pf < 2.5 ? " (no cabe: apagada)" : ""); }
@@ -1435,12 +1474,17 @@ static void drawReal() {
         f.sm0[0] = 1; f.sm0[1] = (float)gSmT; f.sm0[2] = (float)gLineUs; f.sm0[3] = (float)gActUs;
         f.sm1[0] = (float)h0; f.sm1[1] = (float)v0; f.sm1[2] = (float)field; f.sm1[3] = il ? 1.0f : 0.0f;
         f.sm2[0] = (float)(850.0 / log(10.0)); f.sm2[1] = (float)(35.0 / (sqrt(10.0) - 1)); f.sm2[2] = (float)(0.2 / (sqrt(10.0) - 1));
+        if (cfg.color == 5) {   // fósforos de 1953 (RCA, TPM-1508A, 1961): rojo y verde exponenciales, 10 % a los 28 y 25 ms;
+            // azul ZnS:Ag al 10 % en 22 µs (la misma forma hiperbólica de los sulfuros)
+            f.sm2[0] = (float)(28000.0 / log(10.0)); f.sm2[1] = (float)(-25000.0 / log(10.0)); f.sm2[2] = (float)(22.0 / (sqrt(10.0) - 1));
+        }
+        {   float k = std::max(gTailMul, 0.01f); f.sm2[0] *= k; f.sm2[1] *= k; f.sm2[2] *= k; }   // curiosidad (×1 = dato)
         f.sm2[3] = gSmGhost && !smEye() ? 0.2f : 0.0f;
         // exposición: lo que avanza el reloj de la tele en un refresco de tu monitor (también en pausa: es el
         // obturador de la cámara a esa velocidad); la ganancia solo amplifica para ver la cola, y se avisa en pantalla
         { double hz = gDispHz; if (hz < 30) hz = 60; f.sm3[0] = (float)std::max(0.01, gSmSpeed / hz); f.sm3[1] = (float)(ldexp(1.0, gSmExp) * smAutoGain()); }
     }
-    f.beamK = (float)gBeamK; f.beamSub = (float)gBeamSub; f.beamBack = (float)gBeamBack; grilleParams(f, tubeH, lu); f.gr2[1] = lu ? 1.0f : 0.0f;   // lupa: rejilla entera (ver grilleMask)
+    f.beamK = (float)gBeamK; f.beamSub = (float)gBeamSub; f.beamBack = (float)gBeamBack; grilleParams(f, tubeH, lu); f.gr2[1] = lu ? 1.0f : 0.0f; f.gr2[2] = cfg.spotMin;   // lupa: rejilla entera (ver grilleMask)
     f.gainB = cfg.gain; f.prevOk = gPrevOk ? 1.0f : 0.0f; f.dimB = gBeamDim; f.ssF = (float)(gP.ssX > 1 ? gP.ssX : 1);
     tubeColorMatrix(cfg.color, f.cm); f.ovs = isTV(gSys) || (gSys == SYS_PC && gPcMon == 2) ? cfg.overscan : 0.0f; f.nesF = gSys == SYS_NES ? 1.0f : 0.0f;
     // desenfoque del ojo (solo con tubo de tele y sin píxeles crudos)

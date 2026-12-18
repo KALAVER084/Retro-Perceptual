@@ -19,7 +19,9 @@ cbuffer P : register(b0) {
     float4 kP[64]; int rP, dac; float dacR, dacF;   // filtro del brillo del codificador; bordes del DAC de la consola
     float4 kR[64]; float rfN; uint rfSeed; int rR, rfOn;   // RF: banda del canal y nieve
     float tintC, tintS, tp1, tp2;                          // perilla de tinte: coseno y seno del giro; contraste y brillo
+    float4 kQ[64]; int rQ, iq; float iqC, iqS;             // demodulador I/Q (RCA CT-100): filtro de Q; eje de I
 };
+#define KQ(i) kQ[(i) >> 2][(i) & 3]
 #define KR(i) kR[(i) >> 2][(i) & 3]
 #define KP(i) kP[(i) >> 2][(i) & 3]
 #define KY(i) kY[(i) >> 2][(i) & 3]

@@ -1,11 +1,12 @@
+static void refitFull();   // en 13_main_window
 // Retro Perceptual: ventana de ajustes.
 // Se incluye desde main.cpp (compilación única: todo comparte el mismo ámbito, en este orden).
 
 // ============================================================ ventana de ajustes
 static HWND gSet = nullptr;
-enum { ID_CABLE = 100, ID_TB = 200, ID_CRAWL = 300, ID_ASPECT = 301, ID_RESET = 302, ID_SYS = 303, ID_COMB = 304, ID_BEAM = 305, ID_SCALE = 306, ID_COLOR = 307, ID_ILACE = 308, ID_SVM = 309, ID_PRESET = 310, ID_GUN = 311, ID_EYE = 312, ID_DEC = 313, ID_ABL = 314, ID_SETUP = 315, ID_AHEAD = 316, ID_HALO = 317, ID_TVMODEL = 318, ID_SNES1 = 319, ID_PCMON = 320, ID_SVGA = 321, ID_GRILLE = 322, ID_KNOBRESET = 323, ID_KNOBSYS = 324, ID_HDR = 325, ID_TAIL = 326 };
+enum { ID_CABLE = 100, ID_TB = 200, ID_CRAWL = 300, ID_ASPECT = 301, ID_RESET = 302, ID_SYS = 303, ID_COMB = 304, ID_BEAM = 305, ID_SCALE = 306, ID_COLOR = 307, ID_ILACE = 308, ID_SVM = 309, ID_PRESET = 310, ID_GUN = 311, ID_EYE = 312, ID_DEC = 313, ID_ABL = 314, ID_SETUP = 315, ID_AHEAD = 316, ID_HALO = 317, ID_TVMODEL = 318, ID_SNES1 = 319, ID_PCMON = 320, ID_SVGA = 321, ID_GRILLE = 322, ID_KNOBRESET = 323, ID_KNOBSYS = 324, ID_HDR = 325, ID_TAIL = 326, ID_COMBAD = 327 };
 struct Slider { const wchar_t* name; float* v; float lo, hi, step; const wchar_t* unit; HWND tb, lbl; };
-static Slider gSl[19] = {
+static Slider gSl[20] = {
     { L"Ancho de banda del brillo (en RGB, de cada canal)", &cfg.bwY, 2.0f, 10.0f, 0.1f, L"MHz" },
     { L"Ancho de banda del color", &cfg.bwC, 0.4f, 2.5f, 0.05f, L"MHz" },
     { L"Gamma del tubo", &cfg.gamma, 2.0f, 2.8f, 0.05f, L"" },
@@ -21,10 +22,11 @@ static Slider gSl[19] = {
     { L"Tamaño de tu monitor", &gView.monIn, 10.0f, 40.0f, 0.5f, L"pulgadas" },
     { T(L"Distancia de tus ojos al monitor"), &gView.deskCm, 30.0f, 150.0f, 5.0f, L"cm" },
     { L"Tinte de la tele (perilla; − hacia morado, + hacia verde; los chips dan ±50)", &cfg.tint, -50.0f, 50.0f, 1.0f, L"°" },
-    { L"Intensidad de la modulación de velocidad (desplazamiento máximo; datos: 0.07 a 0.20)", &cfg.svmUs, 0.07f, 0.20f, 0.01f, L"µs" },
+    { L"Intensidad de la modulación de velocidad (estimada; el único dato, 2.2 mm, da 0.21 en 27\")", &cfg.svmUs, 0.05f, 0.30f, 0.01f, L"µs" },
     { L"Brillo de la tele (perilla; nivel del negro)", &gBri, -20.0f, 20.0f, 1.0f, L"IRE" },
     { L"Contraste de la tele (perilla; corriente del haz)", &gCon, 50.0f, 150.0f, 1.0f, L"%" },
     { L"Blanco en HDR (brillo del blanco de la imagen)", &gHdrWhite, 80.0f, 480.0f, 10.0f, L"nits" },
+    { L"Curiosidad, no es física: persistencia del fósforo multiplicada (×1 = dato medido; vuelve a ×1 al abrir el programa)", &gTailMul, 0.0f, 8.0f, 0.25f, L"×" },   // compilación 134: nunca se guarda
 };
 static HWND gBeamChk = nullptr, gScale = nullptr, gColor = nullptr, gIlace = nullptr, gSvm = nullptr, gGun = nullptr, gEye = nullptr, gDec = nullptr, gAbl = nullptr, gSetup = nullptr, gAhead = nullptr, gHalo = nullptr, gTail = nullptr, gSnes1 = nullptr, gGrille = nullptr, gKnobReset = nullptr, gKnobSys = nullptr;
 static HWND gHdrChk = nullptr, gHdrLbl = nullptr;   // salida HDR (experimental, compilación 111)
@@ -35,14 +37,14 @@ static bool tvModified() {
     Cfg t = cfg; applyTv(t, slotOf(gSys), gTvModel);
     return t.dec != cfg.dec || t.color != cfg.color || t.comb != cfg.comb || t.svm != cfg.svm || t.gun != cfg.gun ||
            fabsf(t.spotK - cfg.spotK) > 1e-3f || fabsf(t.peak - cfg.peak) > 1e-3f || fabsf(t.overscan - cfg.overscan) > 1e-3f ||
-           t.setup != cfg.setup || fabsf(t.bwC - cfg.bwC) > 0.01f || fabsf(gView.tvIn - TV_MODELS[gTvModel].inches) > 0.01f;
+           t.setup != cfg.setup || t.combAd != cfg.combAd || fabsf(t.bwC - cfg.bwC) > 0.01f || fabsf(t.svmUs - cfg.svmUs) > 0.005f || fabsf(gView.tvIn - TV_MODELS[gTvModel].inches) > 0.01f;
 }
 static void updateTvLabel() {
     if (!gTvLbl) return;
     SetWindowTextW(gTvLbl, tvModified() ? T(L"Tele (marca y modelo) — modificada a mano: vuelve a elegirla para restaurarla")
                                          : T(L"Tele (marca y modelo: ajusta todo lo que depende de la tele, en todas las consolas)"));
 }
-static HWND gCable = nullptr, gCrawl = nullptr, gAspect = nullptr, gSysLbl = nullptr, gComb = nullptr;
+static HWND gCable = nullptr, gCrawl = nullptr, gAspect = nullptr, gSysLbl = nullptr, gComb = nullptr, gCombAd = nullptr;
 static HFONT gFont = nullptr;
 static void syncSettings() {
     if (!gSet) return;
@@ -69,8 +71,11 @@ static void syncSettings() {
     gSl[3].name = tube ? T(L"Tamaño del punto (variación de un tubo a otro; 1 = medido)") : T(L"Foco del haz (horizontal)");
     gSl[3].v = tube ? &cfg.spotK : &cfg.focus; gSl[3].lo = tube ? 0.8f : 0.0f; gSl[3].hi = tube ? 1.2f : 0.8f;
     SendMessageW(gSl[3].tb, TBM_SETRANGE, TRUE, MAKELPARAM(0, lroundf((gSl[3].hi - gSl[3].lo) / gSl[3].step)));
-    gSl[6].name = tube ? T(L"Ensanchamiento con el brillo (sale del punto del haz)") : T(L"Ensanchamiento del haz con el brillo (estimado)");
-    EnableWindow(gSl[6].tb, !tube); EnableWindow(gGun, !vga);
+    // Con el punto medido, el ensanchamiento sale de la ley de 3/8 y este control pasa a ser su tamaño mínimo (compilación 125)
+    gSl[6].name = tube ? T(L"Tamaño mínimo del haz con poca corriente (estimado; fracción del tamaño en blanco)") : T(L"Ensanchamiento del haz con el brillo (estimado)");
+    gSl[6].v = tube ? &cfg.spotMin : &cfg.bloom; gSl[6].lo = tube ? 0.25f : 0.0f; gSl[6].hi = tube ? 0.65f : 1.0f; gSl[6].step = tube ? 0.01f : 0.05f;
+    SendMessageW(gSl[6].tb, TBM_SETRANGE, TRUE, MAKELPARAM(0, lroundf((gSl[6].hi - gSl[6].lo) / gSl[6].step)));
+    EnableWindow(gSl[6].tb, TRUE); EnableWindow(gGun, !vga);
     SendMessageW(gEye, BM_SETCHECK, gView.on ? BST_CHECKED : BST_UNCHECKED, 0);
     SendMessageW(gHdrChk, BM_SETCHECK, gHdrOn ? BST_CHECKED : BST_UNCHECKED, 0);
     EnableWindow(gSl[18].tb, gHdrOn);
@@ -83,7 +88,7 @@ static void syncSettings() {
     for (int i = 10; i < 14; i++) EnableWindow(gSl[i].tb, gView.on && (i >= 12 || !vga));   // con monitor de PC no hay sofá
     SendMessageW(gGun, CB_SETCURSEL, cfg.gun, 0);
     SendMessageW(gHalo, BM_SETCHECK, cfg.halo ? BST_CHECKED : BST_UNCHECKED, 0); EnableWindow(gHalo, tube);
-    SendMessageW(gTail, BM_SETCHECK, cfg.tail ? BST_CHECKED : BST_UNCHECKED, 0); EnableWindow(gTail, tube);
+    SendMessageW(gTail, BM_SETCHECK, cfg.tail ? BST_CHECKED : BST_UNCHECKED, 0); EnableWindow(gTail, tube); EnableWindow(gSl[19].tb, tube && cfg.tail);
     SendMessageW(gGrille, BM_SETCHECK, gGrilleOn ? BST_CHECKED : BST_UNCHECKED, 0); EnableWindow(gGrille, tube && gSys != SYS_PC);
     SendMessageW(gSnes1, BM_SETCHECK, cfg.snes1 ? BST_CHECKED : BST_UNCHECKED, 0); EnableWindow(gSnes1, gSys == SYS_SNES);
     SendMessageW(gAhead, CB_SETCURSEL, cfg.ahead, 0); EnableWindow(gAhead, !pc && gSys != SYS_N64 && gSys != SYS_PS2 && gSys != SYS_GC && gSys != SYS_DC && gSys != SYS_NAO && gSys != SYS_VID);
@@ -97,8 +102,9 @@ static void syncSettings() {
     bool composite = cga || (!pc && cfg.cable == 0);
     EnableWindow(gSl[1].tb, !vga); EnableWindow(gCrawl, !pc); EnableWindow(gSl[5].tb, !vga && cfg.cable != 2);
     bool md = gSys == SYS_MD;   // fase fija en cada línea: el peine no sirve (la tele usaba muesca)
-    EnableWindow(gComb, !pc && !md && cfg.cable == 0); EnableWindow(gSl[7].tb, composite && (cga || md || !cfg.comb));
+    EnableWindow(gComb, !pc && !md && cfg.cable == 0); EnableWindow(gSl[7].tb, composite && (cga || md || !cfg.comb || cfg.combAd));
     SendMessageW(gComb, CB_SETCURSEL, (cga || md) ? 0 : cfg.comb, 0);
+    SendMessageW(gCombAd, BM_SETCHECK, cfg.combAd ? BST_CHECKED : BST_UNCHECKED, 0); EnableWindow(gCombAd, !pc && !md && !cga && cfg.cable == 0 && cfg.comb);
     EnableWindow(gSvm, !pc);
     EnableWindow(gSl[15].tb, !pc && cfg.svm);
     if (!gGameKnobs) { gBri = cfg.bri; gCon = cfg.con; }
@@ -205,16 +211,17 @@ static LRESULT CALLBACK setProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         }
         if (LOWORD(w) == ID_COLOR && HIWORD(w) == CBN_SELCHANGE) { cfg.color = (int)SendMessageW(gColor, CB_GETCURSEL, 0, 0); saveCfg(); }
         if (LOWORD(w) == ID_ILACE) { cfg.ilaceTv = SendMessageW(gIlace, BM_GETCHECK, 0, 0) == BST_CHECKED; gVarDirty = true; saveCfg(); }
-        if (LOWORD(w) == ID_BEAM) { cfg.beam = SendMessageW(gBeamChk, BM_GETCHECK, 0, 0) == BST_CHECKED; syncSettings(); }
+        if (LOWORD(w) == ID_BEAM) { cfg.beam = SendMessageW(gBeamChk, BM_GETCHECK, 0, 0) == BST_CHECKED; syncSettings(); refitFull(); }
         if (LOWORD(w) == ID_HDR) { gHdrOn = SendMessageW(gHdrChk, BM_GETCHECK, 0, 0) == BST_CHECKED; gHdrRecheck = true; saveCfg(); syncSettings(); gDrawDirty = true; }
         if (LOWORD(w) == ID_EYE) { gView.on = SendMessageW(gEye, BM_GETCHECK, 0, 0) == BST_CHECKED; syncSettings(); saveCfg(); }
         if (LOWORD(w) == ID_HALO) { cfg.halo = SendMessageW(gHalo, BM_GETCHECK, 0, 0) == BST_CHECKED; saveCfg(); }
-        if (LOWORD(w) == ID_TAIL) { cfg.tail = SendMessageW(gTail, BM_GETCHECK, 0, 0) == BST_CHECKED; saveCfg(); }
+        if (LOWORD(w) == ID_TAIL) { cfg.tail = SendMessageW(gTail, BM_GETCHECK, 0, 0) == BST_CHECKED; saveCfg(); syncSettings(); }
         if (LOWORD(w) == ID_KNOBRESET) { gGameKnobs = false; saveKnobs(); gBri = cfg.bri; gCon = cfg.con; syncSettings(); }
         if (LOWORD(w) == ID_KNOBSYS) { cfg.bri = gBri; cfg.con = gCon; gGameKnobs = false; saveKnobs(); saveCfg(); syncSettings(); }
         if (LOWORD(w) == ID_GRILLE) { gGrilleOn = SendMessageW(gGrille, BM_GETCHECK, 0, 0) == BST_CHECKED; saveCfg(); gDrawDirty = true; }
         if (LOWORD(w) == ID_SNES1) { cfg.snes1 = SendMessageW(gSnes1, BM_GETCHECK, 0, 0) == BST_CHECKED; saveCfg(); }
         if (LOWORD(w) == ID_AHEAD && HIWORD(w) == CBN_SELCHANGE) { cfg.ahead = (int)SendMessageW(gAhead, CB_GETCURSEL, 0, 0); gRaFail = false; saveCfg(); }
+        if (LOWORD(w) == ID_COMBAD) { cfg.combAd = SendMessageW(gCombAd, BM_GETCHECK, 0, 0) == BST_CHECKED; syncSettings(); updateTvLabel(); }
         if (LOWORD(w) == ID_SETUP) { cfg.setup = SendMessageW(gSetup, BM_GETCHECK, 0, 0) == BST_CHECKED; saveCfg(); }
         if (LOWORD(w) == ID_ABL) { cfg.abl = SendMessageW(gAbl, BM_GETCHECK, 0, 0) == BST_CHECKED; saveCfg(); }
         if (LOWORD(w) == ID_TVMODEL && (HIWORD(w) == CBN_SELCHANGE || HIWORD(w) == CBN_SELENDOK)) {
@@ -234,7 +241,7 @@ static LRESULT CALLBACK setProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (LOWORD(w) == ID_GUN && HIWORD(w) == CBN_SELCHANGE) { cfg.gun = (int)SendMessageW(gGun, CB_GETCURSEL, 0, 0); saveCfg(); }
         if (LOWORD(w) == ID_SVM) { cfg.svm = SendMessageW(gSvm, BM_GETCHECK, 0, 0) == BST_CHECKED; syncSettings(); }
         if (LOWORD(w) == ID_CRAWL) cfg.crawl = SendMessageW(gCrawl, BM_GETCHECK, 0, 0) == BST_CHECKED;
-        if (LOWORD(w) == ID_RESET) { gVarDirty = gVarDirty || cfg.scale != 1; cfg = defaultsFor(slotOf(gSys)); applyTv(cfg, slotOf(gSys), gTvModel); if (gSys == SYS_PC) pcPreset(cfg, gPcMon); syncSettings(); setTitle(); updateMenu(); }
+        if (LOWORD(w) == ID_RESET) { gTailMul = 1.0f; gVarDirty = gVarDirty || cfg.scale != 1; cfg = defaultsFor(slotOf(gSys)); applyTv(cfg, slotOf(gSys), gTvModel); if (gSys == SYS_PC) pcPreset(cfg, gPcMon); syncSettings(); setTitle(); updateMenu(); }
         updateTvLabel();
         return 0;
     case WM_CLOSE: saveCfg(); ShowWindow(h, SW_HIDE); return 0;
@@ -285,11 +292,14 @@ static void showSettings() {
         SendMessageW(gComb, CB_ADDSTRING, 0, (LPARAM)T(L"Separador de compuesto: filtro de muesca (tele típica)"));
         SendMessageW(gComb, CB_ADDSTRING, 0, (LPARAM)T(L"Separador de compuesto: filtro peine de 2 líneas (gama alta de los 90)"));
         SendMessageW(gComb, CB_ADDSTRING, 0, (LPARAM)T(L"Separador de compuesto: filtro peine de 3 líneas (teles de los 2000)"));
-        y += 36;
+        y += 32;
+        gCombAd = mk(L"BUTTON", T(L"Peine adaptable: donde la línea vecina tiene otro color, usa la muesca (solo documentado en la XBR48)"), BS_AUTOCHECKBOX | WS_TABSTOP, 14, y, 400, 22, ID_COMBAD); y += 32;
         mk(L"STATIC", T(L"Color del tubo (fósforos y blanco de la tele)"), 0, 14, y, 400, 18, 0); y += 20;
         gColor = mk(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP, 14, y, 396, 200, ID_COLOR);
         for (auto t : { T(L"Neutro (los colores tal cual, en tu monitor)"), T(L"Tele japonesa: blanco D93 de 9300 K (lo que veían los artistas en Japón)"),
-                        T(L"Tele americana de norma: blanco D65 de 6500 K"), T(L"Tele de consumo típica: blanco 9300 K+27 MPCD (muchas teles de EE. UU. y Japón)") })
+                        T(L"Tele americana de norma: blanco D65 de 6500 K"), T(L"Tele de consumo típica: blanco 9300 K+27 MPCD (muchas teles de EE. UU. y Japón)"),
+                        T(L"RCA ColorTrak de 1989, medida: fósforos y blanco de 9300 K de una tele real"),
+                        T(L"Fósforos de 1953 (RCA CT-100): blanco del iluminante C; el verde y el rojo duran casi dos campos") })
             SendMessageW(gColor, CB_ADDSTRING, 0, (LPARAM)t);
         y += 32;
         mk(L"STATIC", T(L"Cañón del tubo (tamaño del punto medido en un tubo de 27\")"), 0, 14, y, 400, 18, 0); y += 20;
@@ -303,7 +313,9 @@ static void showSettings() {
                         T(L"Tele americana (chip Sony CXA2025AS, eje de EE. UU.: R-Y a 112°)"),
                         T(L"Sanyo LA7610 (RCA de los 90): R-Y a 104° × 0.90"), T(L"Philips TDA837x/884x, matriz de EE. UU.: B-Y a −10°, R-Y a 100°"),
                         T(L"Sanyo LA76814 (teles económicas desde 1999): R-Y a 105° × 0.90"), T(L"Panasonic AN5308NK: casi de norma (R-Y a 88°)"),
-                        T(L"Toshiba TB1253AN (JVC serie D, 2001): R-Y a 105° × 0.89") })
+                        T(L"Toshiba TB1253AN (JVC serie D, 2001): R-Y a 105° × 0.89"),
+                        T(L"RCA ColorTrak de 1989, medida: R-Y a 97° × 0.90, G-Y a 257°"),
+                        T(L"Demodulador I/Q de 1953 (RCA CT-100): ejes de norma, I hasta 1.5 MHz y Q hasta 0.5 MHz") })
             SendMessageW(gDec, CB_ADDSTRING, 0, (LPARAM)t);
         y += 32;
         gSetup = mk(L"BUTTON", T(L"Tele americana con el negro en 7.5 IRE (las consolas sacaban 0: los grises muy oscuros se hunden)"), BS_AUTOCHECKBOX | WS_TABSTOP, 14, y, 400, 22, ID_SETUP); y += 28;
@@ -331,6 +343,7 @@ static void showSettings() {
         mkSlider(15);
         gHalo = mk(L"BUTTON", T(L"Halación del vidrio (3.5 %: el negro junto a lo brillante no era del todo negro)"), BS_AUTOCHECKBOX | WS_TABSTOP, 14, y, 400, 22, ID_HALO); y += 28;
         gTail = mk(L"BUTTON", T(L"Cola del fósforo (verde y azul: lo que se mueve deja una estela tenue sobre lo oscuro)"), BS_AUTOCHECKBOX | WS_TABSTOP, 14, y, 400, 22, ID_TAIL); y += 28;
+        mkSlider(19);
         gGrille = mk(L"BUTTON", T(L"Rejilla de fósforo: la máscara de cada tubo (franjas en las Sony, ranuras en las demás; se apaga si no cabe)"), BS_AUTOCHECKBOX | WS_TABSTOP, 14, y, 400, 22, ID_GRILLE); y += 28;
         gSnes1 = mk(L"BUTTON", T(L"Super Nintendo de 1 chip (1CHIP, desde 1995): sin la estela del chip de video de la de 2 chips"), BS_AUTOCHECKBOX | WS_TABSTOP, 14, y, 400, 22, ID_SNES1); y += 28;
         gAbl = mk(L"BUTTON", T(L"Limitador de corriente (ABL): una pantalla casi toda clara se ve más apagada"), BS_AUTOCHECKBOX | WS_TABSTOP, 14, y, 400, 22, ID_ABL); y += 28;

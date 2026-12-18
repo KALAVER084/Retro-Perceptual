@@ -44,16 +44,29 @@ struct Cfg {
     int aspect = 0;         // 0: proporción real del sistema; 1: alternativa (4:3 en SNES, píxel cuadrado en PC)
     float peak = 1.0f;      // realce de bordes del televisor en f0, en dB (compuesto y S-Video): +1 dB = centro del control
     float bloom = 0.35f;    // ensanchamiento del haz con el brillo (estimado)
+    // Tamaño mínimo del punto a corriente baja, como fracción del de blanco (estimado, D). La ley de 3/8 lo encoge sin
+    // límite; los datos de Hitachi (US 5,814,930) muestran que se encoge menos (0.64 entre 100 y 500 µA, contra 0.55).
+    float spotMin = 0.35f;
     int comb = 0;           // separador del televisor: 0 filtro de muesca (teles de su época), 1 filtro peine (teles de finales de los 90)
+    // Peine adaptable (compilación 127): como el de Raytheon (patente US 5,663,771, 1997), en cada punto compara el color
+    // que da el peine con el de un simple paso de banda, en amplitud y en fase; si el del peine es mayor o va en otra fase
+    // (la línea vecina tiene otro color), pasa a la muesca. La patente no da umbrales: los de aquí son estimados.
+    // Va en el perfil de cada tele (compilación 128): solo se enciende donde está documentado que el peine se adapta.
+    int combAd = 0;
     float notch = 0.31f;    // trampa de color en el brillo: medio ancho a -3 dB (MHz); típico de un receptor: ±0.31
     int beam = 0;           // simulación del barrido del haz (claridad en movimiento) con monitores de 120 Hz o más
     float gain = 0.7f;      // brillo con la simulación del haz (menos brillo = menos desenfoque en movimiento)
     int scale = 1;          // resolución interna (PS1): la consola dibuja a X veces la nativa
-    int color = 0;          // color del tubo: 0 neutro (tu monitor), 1 tele japonesa D93, 2 norma americana D65, 3 consumo 9300K+27MPCD
+    int color = 0;          // color del tubo: 0 neutro (tu monitor), 1 tele japonesa D93, 2 norma americana D65, 3 consumo 9300K+27MPCD,
+                            // 4 fósforos y blanco medidos de una RCA ColorTrak de 1989 (ver tubeColorMatrix)
     int ilaceTv = 1;        // 480i campo a campo, como la tele (en vez de juntar los dos campos)
     float overscan = 0.0f;  // sobrebarrido de la tele: parte de la imagen que queda fuera del cristal (fracción total)
     int svm = 0;            // modulación de la velocidad del haz (bobina auxiliar de las teles de los 90): bordes más definidos
-    float svmUs = 0.12f;    // desplazamiento máximo del haz por la bobina, en µs de la línea (rango de los datos: 0.07 a 0.20)
+    // Desplazamiento máximo del haz por la bobina de SVM, en µs de la línea (compilación 125). El único dato documentado
+    // es una bobina Thomson: ~1.7 mm/A, ~1.3 A como máximo, ~2.2 mm de desvío (en un tubo de 34" 16:9). Se pasa a µs con
+    // el ancho de cada tele: 2.2 mm / (0.8 × pulgadas × 25.4 mm) × 52.6 µs; en 27" da 0.21 µs. Es una estimación (C):
+    // cada fabricante usó su propia ganancia. Antes 0.12 µs con un rango de "1 a 3 mm/A × 1.4 A" que no está en las patentes.
+    float svmUs = 0.21f;
     int gun = 0;            // cañón del tubo (teles): 0 típico, 1 nítido (tamaños de punto medidos, ver spotFor)
     float spotK = 1.0f;     // variación de un tubo a otro: multiplica el tamaño del punto (0.8 a 1.2)
     int dec = 2;            // decodificador de color de la tele: 0 norma, 1 chip japonés, 2 chip americano (Sony CXA2025AS)
@@ -80,11 +93,17 @@ struct Cfg {
 //   5 Sanyo LA76814 (NTSC de un solo chip, 1999): R-Y 105° × 0.90, G-Y −118° × 0.30
 //   6 Panasonic AN5308NK: B-Y −2.5°, R-Y 88° × 0.56; G-Y no figura en la hoja: se forma con la matriz de norma
 //     (G-Y = −0.509 R-Y − 0.194 B-Y) a partir de los dos ejes demodulados
+//   8 RCA ColorTrak E13169GM (1989), medida con colorímetro por PlainOldPants (foro de libretro, 2024): R-Y 97° × 0.90,
+//     G-Y 257° × 0.30. Los desfases que publica (R-Y 54.5°, G-Y 214.6°, B-Y 317.5°; ganancias 47.2, 15.6, 52.6) dan esos
+//     ángulos; su texto dice "unos 237°" para G-Y, que no cuadra con sus propios números. Una sola tele (C).
 //   7 Toshiba TB1253AN (JVC serie D, 2001), modo 4 de su matriz con las dos atenuaciones puestas: R-Y 105° × 0.89,
 //     G-Y 240° × 0.34 (tabla de fase y amplitud relativas de la hoja de datos; el menú de servicio del AV-27D302 trae
 //     de fábrica CD MATRIX 003, R Y GAIN 001 y G Y PHAS 001)
+//   9 RCA CT-100 (1954): demoduladores I y Q de la norma de 1953 (+I a 123°, +Q a 33° de la ráfaga) y matriz a R-Y, G-Y
+//     y B-Y: los ejes de la norma. Lo propio es el ancho de banda: I pasa hasta unos 1.5 MHz y Q por un pasabajos de
+//     0.5 MHz (Kirkwood y Torre, RCA Review, septiembre de 1954; antiqueradio.org). El filtro de Q va en updateChain.
 // R = Y + m[0]U + m[1]V, G = Y + m[2]U + m[3]V, B = Y + m[4]U + m[5]V.
-enum { DEC_COUNT = 8 };
+enum { DEC_COUNT = 10 };
 static void demodMatrix(int dec, float m[8]) {
     const double d2r = 3.141592653589793 / 180, b = 2.032;
     auto ax = [&](double ang, double g, float& u, float& v) { u = (float)(g * b * cos(ang * d2r)); v = (float)(g * b * sin(ang * d2r)); };
@@ -96,6 +115,7 @@ static void demodMatrix(int dec, float m[8]) {
     case 4: ax(-10, 1.0, m[4], m[5]); ax(100, 1.0, m[0], m[1]); ax(235, 0.30 / 1.14, m[2], m[3]); break;
     case 5: ax(105, 0.90, m[0], m[1]); ax(-118, 0.30, m[2], m[3]); break;
     case 7: ax(105, 0.89, m[0], m[1]); ax(240, 0.34, m[2], m[3]); break;
+    case 8: ax(97, 0.897, m[0], m[1]); ax(257.15, 0.296, m[2], m[3]); break;
     case 6: ax(-2.5, 1.0, m[4], m[5]); ax(88, 0.56, m[0], m[1]);
             m[2] = (float)(-0.509 * m[0] - 0.194 * m[4]); m[3] = (float)(-0.509 * m[1] - 0.194 * m[5]); break;
     default: m[0] = 0; m[1] = 1.140f; m[2] = -0.395f; m[3] = -0.581f; break;
@@ -221,7 +241,8 @@ static Cfg cfg = gCfgSys[SYS_SNES];
 // codificador) no se toca. Datos: chip y separador de crtdatabase.com y de los manuales de servicio; ejes del
 // decodificador de la hoja de datos de cada chip (ver demodMatrix). Lo que no consta se deja en lo típico
 // de su época y se dice en LEEME.
-struct TvModel { const wchar_t* name; int dec, color, comb, svm, gun; float peak, overscan, inches, bwC; };
+// combAd: peine adaptable, solo con fuente (compilación 128); 0 = peine fijo, la matemática sola
+struct TvModel { const wchar_t* name; int dec, color, comb, svm, gun; float peak, overscan, inches, bwC; int combAd; };
 static const TvModel TV_MODELS[] = {
     { L"Ninguna en particular (el perfil de cada consola)", -1, 0, 0, 0, 0, 0, 0, 0, 0 },
     // monitor de estudio: decodifica con la norma (es su función), filtro peine NTSC (manual de servicio),
@@ -231,8 +252,10 @@ static const TvModel TV_MODELS[] = {
     { L"Sony PVM-20M2U (monitor profesional, 1997): fósforos P-22, norma, peine, D65", 0, 0, 1, 0, 1, 0.0f, 0.07f, 19.0f, 1.3f },
     // Trinitron de consumo con el CXA2025AS (eje de EE. UU.) y peine digital de 2 líneas
     { L"Sony Trinitron KV-27S25 (1996): CXA2025AS, peine de 2 líneas", 2, 3, 1, 0, 0, 1.0f, 0.06f, 27.0f, 0.8f },
-    // Panasonic con AN5308NK (ejes casi de norma) y modulación de velocidad que no se puede apagar
-    { L"Panasonic CT-27SF35 (1998): AN5308NK, modulación de velocidad", 6, 3, 0, 1, 0, 1.0f, 0.06f, 27.0f, 0.8f },
+    // Panasonic con AN5308NK (ejes casi de norma) y modulación de velocidad que no se puede apagar. Peine (compilación 128):
+    // su manual de servicio (chasis AMEDP323) trae un esquema "Comb Filter"; la CT-27SF25W, con la misma jungla, usa el
+    // peine digital de 2 líneas Panasonic MN8284 (crtdatabase). Se supone el mismo (C). Antes: muesca, sin fuente.
+    { L"Panasonic CT-27SF35 (1998): AN5308NK, peine de 2 líneas, modulación de velocidad", 6, 3, 1, 1, 0, 1.0f, 0.06f, 27.0f, 0.8f },
     // RCA de finales de los 90 con el chip Sanyo LA7610 (filtros internos: separa con muesca)
     { L"RCA F27676BC / G27681CK (finales de los 90): Sanyo LA7610", 3, 3, 0, 0, 0, 1.0f, 0.06f, 27.0f, 0.8f },
     // Philips-Magnavox con jungla Philips (matriz para EE. UU.)
@@ -260,13 +283,26 @@ static const TvModel TV_MODELS[] = {
     // Sony XBR de 32" con entrada por componentes (1997): CXA2025AS (eje de EE. UU.), modulación de velocidad que no se
     // puede apagar ni en el menú de servicio (sector.sunthar.com) y peine digital 3D. El peine 3D usa el cuadro anterior;
     // con 240p la fase del color no se invierte de cuadro a cuadro y el peine adaptable trabaja en su modo de líneas:
-    // SUPUESTO, peine de 3 líneas.
-    { L"Sony Trinitron KV-32XBR48 (1997, 32\"): CXA2025AS, peine 3D, modulación de velocidad", 2, 3, 2, 1, 0, 1.0f, 0.06f, 32.0f, 0.8f },
+    // SUPUESTO, peine de 3 líneas. Adaptable: un peine 3D cae a su peine de líneas cuando el cuadro cambia (manual de
+    // entrenamiento de Sony, KP-43T70: peine 2D con retardos de 1H y 2H más peine de cuadro); es la única tele del
+    // programa con la adaptación documentada.
+    { L"Sony Trinitron KV-32XBR48 (1997, 32\"): CXA2025AS, peine 3D, modulación de velocidad", 2, 3, 2, 1, 0, 1.0f, 0.06f, 32.0f, 0.8f, 1 },
     // Monitor de Commodore (Philips CM8500, 1988), versión NTSC: decodificador Philips TDA4570 (esquema del 1084), con
     // los ejes de la norma: R-Y y B-Y a 90° y relación (R-Y)/(B-Y) 0.79, la de la norma (hoja de datos); la TDA3505 hace
     // la matriz. Sin peine (filtro de la TDA4570). Tubo Philips M34EAQ: blanco 9300 K + 27 MPCD (el de los monitores de
     // PC). Entrada de luma y croma separadas (S-Video). 13" visibles.
     { L"Commodore 1084S (monitor, 1988): Philips TDA4570, ejes de norma, 13\"", 0, 3, 0, 0, 0, 1.0f, 0.06f, 13.0f, 0.8f },
+    // RCA ColorTrak Remote E13169GM (1989, 13"), medida con colorímetro (PlainOldPants, foro de libretro): sin filtro peine,
+    // ejes medidos (decodificador 8), fósforos y blanco medidos (color 4: rojo 0.599/0.356, más anaranjado que el SMPTE C;
+    // blanco 0.280/0.295, unos 9300 K). Máscara no publicada: supuesta de ranuras de 0.42 mm, la del 1084S de 13" (D).
+    { L"RCA ColorTrak E13169GM (1989, 13\"): medida con colorímetro, sin peine", 8, 4, 0, 0, 0, 1.0f, 0.06f, 13.0f, 0.8f },
+    // RCA CT-100 (1954), la primera tele a color fabricada en serie (compilación 132). Tubo 15GP22: imagen de 11½ × 8⅝"
+    // (14.4" de diagonal), 195 000 ternas de puntos (National Radio Club, TM-10A; patente US 2,896,109). Decodificador I/Q
+    // de la norma de 1953 con I hasta 1.5 MHz y Q a 0.5 MHz, trampa de la subportadora en el brillo (muesca) y retardo de
+    // Y (Kirkwood y Torre, RCA Review, 1954). Fósforos de silicato, sulfuro y fosfato con su persistencia (color 5, ver
+    // tubeColorMatrix) y blanco del iluminante C. Sin dato: el punto del haz (el típico), el realce (apagado) y la SVM
+    // (apagada). Máscara de puntos de 0.62 mm: SUPUESTO, las 195 000 ternas repartidas en la imagen (ver TV_MASKS).
+    { L"RCA CT-100 (1954, 15\"): la primera tele a color en serie, demodulador I/Q, fósforos de 1953", 9, 5, 0, 0, 0, 0.0f, 0.06f, 14.375f, 1.5f },
 };
 static const int TV_MODEL_COUNT = (int)(sizeof(TV_MODELS) / sizeof(TV_MODELS[0]));
 // Máscara de cada tubo (versión 93): tipo (0 rejilla de apertura, franjas continuas; 1 ranuras) y paso horizontal de
@@ -277,8 +313,11 @@ static const int TV_MODEL_COUNT = (int)(sizeof(TV_MODELS) / sizeof(TV_MODELS[0])
 // tubo Samsung de la CT-27G6 0.87). "Ninguna en particular": la de la KV-27S22.
 // JVC AV-27D302: ranuras de 0.87 (tubo Samsung A68QDN891X). KV-32XBR48: tubo A80JYV50X; supuesto 0.90, el paso
 // publicado del A80JYV10X de la misma familia (PVM-3230: "AG pitch 0.9 mm"). Commodore 1084S: ranuras de 0.42.
+// RCA CT-100 (tipo 2, máscara de puntos en triángulo, la de los monitores de DOS): paso no publicado; SUPUESTO 0.62 mm,
+// el que dan 195 000 ternas en 292 × 219 mm (área por terna = 0.866 × paso²). La placa de fósforo puede ser algo más
+// grande que la imagen: el paso real sería algo menor.
 struct TvMask { int slot; float pitch; };
-static const TvMask TV_MASKS[] = { {0, 0.75f}, {0, 0.40f}, {0, 0.75f}, {1, 0.80f}, {1, 0.80f}, {1, 0.80f}, {0, 0.25f}, {0, 0.31f}, {0, 0.30f}, {0, 0.70f}, {0, 0.75f}, {1, 0.87f}, {0, 0.90f}, {1, 0.42f} };
+static const TvMask TV_MASKS[] = { {0, 0.75f}, {0, 0.40f}, {0, 0.75f}, {1, 0.80f}, {1, 0.80f}, {1, 0.80f}, {0, 0.25f}, {0, 0.31f}, {0, 0.30f}, {0, 0.70f}, {0, 0.75f}, {1, 0.87f}, {0, 0.90f}, {1, 0.42f}, {1, 0.42f}, {2, 0.62f} };
 static_assert(sizeof(TV_MASKS) / sizeof(TV_MASKS[0]) == sizeof(TV_MODELS) / sizeof(TV_MODELS[0]), "una máscara por tele");
 static const int TV_DEFAULT = 10;  // tele por defecto: Sony Trinitron KV-27S22 (la "Sony cabezona" de casa, sin peine)
 static int gTvModel = TV_DEFAULT;
@@ -297,11 +336,12 @@ static void resetKeepChoices(Cfg& c, int slot) {
     d.ahead = c.ahead; d.snes1 = c.snes1;
     c = d;
 }
+static float svmForInches(float in) { return in > 0 ? std::min(2.2f / (0.8f * in * 25.4f) * 52.6f, 0.30f) : 0.21f; }   // ver Cfg::svmUs
 static void applyTv(Cfg& c, int slot, int model) {
     if (model <= 0 || model >= TV_MODEL_COUNT || !isTvSlot(slot)) return;
     const TvModel& t = TV_MODELS[model];
     c.dec = t.dec; c.color = t.color; c.comb = t.comb; c.svm = t.svm; c.gun = t.gun; c.spotK = 1.0f;
-    c.peak = t.peak; c.overscan = t.overscan; c.setup = 0; c.bwC = t.bwC;   // negro de la consola = negro (ver defaultsFor)   // teles de EE. UU.: negro en 7.5 IRE
+    c.peak = t.peak; c.overscan = t.overscan; c.setup = 0; c.bwC = t.bwC; c.svmUs = svmForInches(t.inches); c.combAd = t.combAd;   // negro de la consola = negro (ver defaultsFor)   // teles de EE. UU.: negro en 7.5 IRE
     // Mega Drive: la fase del color se repite en cada línea, el peine no encuentra la línea opuesta y el
     // adaptable se queda en su muesca. SNES y NES (fase que avanza 1/3 de ciclo por línea) sí pasan por el
     // peine: crtdatabase documenta puntos severos con peines de 2 líneas en 240p (corregido en v38).
@@ -391,13 +431,18 @@ static void loadCfg() {
         c.crawl = (int)iniF(s, L"movimiento_puntos", (float)d.crawl); c.aspect = std::clamp((int)iniF(s, L"proporcion", (float)d.aspect), 0, 2);
         c.peak = iniF(s, L"realce", d.peak); if (iniF(s, L"version", 0) < 12) c.peak = d.peak;   // versión 30: realce en dB
         c.bloom = iniF(s, L"ensanchamiento", d.bloom);
-        c.comb = std::clamp((int)iniF(s, L"peine", (float)d.comb), 0, 2); c.notch = iniF(s, L"muesca", d.notch);
+        c.comb = std::clamp((int)iniF(s, L"peine", (float)d.comb), 0, 2); c.combAd = (int)iniF(s, L"peine_adaptable", (float)d.combAd) != 0; c.notch = iniF(s, L"muesca", d.notch);
         c.beam = (int)iniF(s, L"haz_simulado", (float)d.beam); c.gain = iniF(s, L"haz_brillo", d.gain);
         c.scale = (int)iniF(s, L"resolucion_interna", (float)d.scale); if (c.scale != 2 && c.scale != 4) c.scale = 1;
-        c.color = std::clamp((int)iniF(s, L"color_tubo", (float)d.color), 0, 3); c.ilaceTv = (int)iniF(s, L"entrelazado_tele", (float)d.ilaceTv) != 0;
+        c.color = std::clamp((int)iniF(s, L"color_tubo", (float)d.color), 0, 5); c.ilaceTv = (int)iniF(s, L"entrelazado_tele", (float)d.ilaceTv) != 0;
         c.overscan = std::clamp(iniF(s, L"sobrebarrido", d.overscan), 0.0f, 0.12f);
         c.svm = (int)iniF(s, L"modulacion_velocidad", (float)d.svm) != 0;
-        c.svmUs = std::clamp(iniF(s, L"svm_us", d.svmUs), 0.07f, 0.20f);
+        c.svmUs = std::clamp(iniF(s, L"svm_us", d.svmUs), 0.05f, 0.30f);
+        if (iniF(s, L"version", 0) < 19) c.svmUs = d.svmUs;   // compilación 125: valor del dato documentado (2.2 mm)
+        // compilación 128: el peine adaptable pasa al perfil de cada tele, y la Panasonic CT-27SF35 lleva peine de 2 líneas
+        if (iniF(s, L"version", 0) < 20) { c.combAd = 0;
+            if (gTvModel > 0 && gTvModel < TV_MODEL_COUNT && isTvSlot(s)) { c.combAd = TV_MODELS[gTvModel].combAd; if (s != SYS_MD) c.comb = TV_MODELS[gTvModel].comb; } }
+        c.spotMin = std::clamp(iniF(s, L"punto_minimo", d.spotMin), 0.25f, 0.65f);
         c.dec = std::clamp((int)iniF(s, L"decodificador", (float)d.dec), 0, DEC_COUNT - 1);
         if (iniF(s, L"version", 0) < 11) c.dec = d.dec;   // versión 28: tele americana por defecto (la que había en América)
         c.abl = (int)iniF(s, L"limitador_corriente", (float)d.abl) != 0;
@@ -451,10 +496,10 @@ static void saveCfg() {
         iniW(s, L"gamma", c.gamma); iniW(s, L"foco", c.focus); iniW(s, L"vertical", c.vert);
         iniW(s, L"movimiento_puntos", (float)c.crawl); iniW(s, L"proporcion", (float)c.aspect);
         iniW(s, L"realce", c.peak); iniW(s, L"ensanchamiento", c.bloom);
-        iniW(s, L"peine", (float)c.comb); iniW(s, L"muesca", c.notch);
+        iniW(s, L"peine", (float)c.comb); iniW(s, L"peine_adaptable", (float)c.combAd); iniW(s, L"muesca", c.notch);
         iniW(s, L"haz_simulado", (float)c.beam); iniW(s, L"haz_brillo", c.gain);
         iniW(s, L"resolucion_interna", (float)c.scale);
-        iniW(s, L"color_tubo", (float)c.color); iniW(s, L"entrelazado_tele", (float)c.ilaceTv); iniW(s, L"sobrebarrido", c.overscan); iniW(s, L"modulacion_velocidad", (float)c.svm); iniW(s, L"svm_us", c.svmUs); iniW(s, L"canon", (float)c.gun); iniW(s, L"decodificador", (float)c.dec); iniW(s, L"limitador_corriente", (float)c.abl); iniW(s, L"negro_75", (float)c.setup); iniW(s, L"adelanto", (float)c.ahead); iniW(s, L"halacion", (float)c.halo); iniW(s, L"cola_fosforo", (float)c.tail); iniW(s, L"snes_1chip", (float)c.snes1); iniW(s, L"punto", c.spotK); iniW(s, L"version", 18);
+        iniW(s, L"color_tubo", (float)c.color); iniW(s, L"entrelazado_tele", (float)c.ilaceTv); iniW(s, L"sobrebarrido", c.overscan); iniW(s, L"modulacion_velocidad", (float)c.svm); iniW(s, L"svm_us", c.svmUs); iniW(s, L"canon", (float)c.gun); iniW(s, L"decodificador", (float)c.dec); iniW(s, L"limitador_corriente", (float)c.abl); iniW(s, L"negro_75", (float)c.setup); iniW(s, L"adelanto", (float)c.ahead); iniW(s, L"halacion", (float)c.halo); iniW(s, L"cola_fosforo", (float)c.tail); iniW(s, L"snes_1chip", (float)c.snes1); iniW(s, L"punto", c.spotK); iniW(s, L"punto_minimo", c.spotMin); iniW(s, L"version", 20);
     }
     iniFlush();
 }

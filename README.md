@@ -6,7 +6,7 @@ cable and the TV's circuits, to a measured electron beam drawing on phosphor thr
 
 Every stage is grounded in equations, datasheets, patents or explicitly documented assumptions.
 
-**Current release: 1.0.0-beta.3.** **[Download it from Releases](https://github.com/KALAVER084/Retro-Perceptual/releases/tag/v1.0.0-beta.3)**. What changed is listed in each release.
+**Current release: 1.0.0-beta.4.** **[Download it from Releases](https://github.com/KALAVER084/Retro-Perceptual/releases/tag/v1.0.0-beta.4)**. What changed is listed in each release.
 Saturn, GameCube, the window capture and both video recorders are the least tested parts; reports are very welcome.
 
 ![Super Metroid on a Sony Trinitron over composite](docs/images/metroid-compuesto.jpg)
@@ -64,7 +64,7 @@ halfway down; above it, the picture shown dimmed is the visual aid (G), not phos
 | --- | --- |
 | **Console signal** | Each console's real timing and video encoder: NTSC subcarrier phase per line, the 2-chip Super Nintendo's slow edges, the NES 2C02 square-wave signal with nesdev's measured voltages, the Mega Drive / Saturn / PlayStation luma traps, the CGA artifact colors. |
 | **Cable** | Composite, S-Video, RGB and RF (with the modulator's channel band and snow at a chosen signal level). |
-| **TV circuits** | Notch filter or 2- and 3-line comb filters, chroma bandwidth, the color decoder of each TV's actual chip (demodulation axes from datasheets), sharpness peaking, black level, tint, brightness and contrast knobs. |
+| **TV circuits** | Notch filter or 2- and 3-line comb filters (adaptive where documented), chroma bandwidth, the color decoder of each TV's actual chip (demodulation axes from datasheets or measured), sharpness peaking, black level, tint, brightness and contrast knobs. |
 | **Tube** | Phosphor colors and white point, tube gamma, a Gaussian beam spot of measured size that grows with beam current, scan velocity modulation, glass halation, the green and blue phosphors' long afterglow, and the beam current limiter (ABL). Scanlines are not drawn: they come out of the spot's height. |
 | **Phosphor mask** | Each tube's own mask: aperture-grille stripes on Sony Trinitrons, staggered slots on the others, with each tube's pitch and the black matrix between stripes. In bright areas the mask's contrast rolls off so average brightness is preserved on an SDR screen; in the magnifier it is drawn whole. |
 | **Time** | Real field timing, 480i field by field, an experimental rolling beam scan (F8), and a beam slow-motion mode that rescans the frame point by point with each console's line timing and each phosphor's measured decay. |
@@ -73,6 +73,10 @@ The full derivation, with equations, measurements, sources and every assumption,
 [technical document](docs/technical.md) ([en español](docs/tecnico.md)). How to use every function, with all the
 shortcuts, is in the [user manual](docs/manual-en.md) ([en español](docs/manual.md)).
 
+The [research](research) folder holds two standalone records of the analog picture chain, from console to phosphor,
+with every value tied to its source and confidence: [NTSC](research/CRT-picture-chain-record.md) and
+[PAL](research/PAL-picture-chain-record.md) (also as PDF). They are released under CC BY 4.0.
+
 ## Features
 
 - **Consoles:** NES, Super Nintendo, Mega Drive / Genesis, Master System, Sega 32X, PlayStation, Nintendo 64,
@@ -80,8 +84,9 @@ shortcuts, is in the [user manual](docs/manual-en.md) ([en español](docs/manual
   (FinalBurn Neo; Naomi and Atomiswave via Flycast) and DOS (DOSBox Pure). The cores are bundled in the release.
 - **TV profiles**, each built from data on its chip, separator and tube:
   Sony Trinitron KV-27S22 (default) and KV-27S25, Sony Trinitron KV-32XBR48, Sony WEGA KV-27FS, Panasonic
-  CT-27SF35, RCA F27676BC, Philips-Magnavox TP2784, JVC AV-27D302 (D-Series), the Commodore 1084S monitor,
-  Sony PVM-14M2U / PVM-20M2U / PVM-20M4U and BVM-20F1U.
+  CT-27SF35, RCA F27676BC, Philips-Magnavox TP2784, JVC AV-27D302 (D-Series), RCA ColorTrak E13169GM (measured with a
+  colorimeter), the 1954 RCA CT-100 (the first mass-produced color TV), the Commodore 1084S monitor, Sony
+  PVM-14M2U / PVM-20M2U / PVM-20M4U and BVM-20F1U.
 - **Arcade monitors:** a 19" Wells-Gardner K7000 (15 kHz) and a 29" Nanao (31 kHz, Naomi).
 - **PC monitors for DOS:** IBM 5153 (CGA), IBM 5154 (EGA), IBM 8513 (VGA), NEC MultiSync 3D, Sony Multiscan 15sf,
   and a TV over composite for CGA artifact colors.
@@ -149,7 +154,7 @@ refreshes, which is enough to turn these estimates into real requirements.
 
 ## Getting started
 
-1. Download the [1.0.0-beta.3 release](https://github.com/KALAVER084/Retro-Perceptual/releases/tag/v1.0.0-beta.3) and unzip the whole folder (the program and the core `.dll` files stay together).
+1. Download the [1.0.0-beta.4 release](https://github.com/KALAVER084/Retro-Perceptual/releases/tag/v1.0.0-beta.4) and unzip the whole folder (the program and the core `.dll` files stay together).
 2. Open `Retro Perceptual.exe` and drag a game onto the window, or use **File > Open game**.
 3. Press **F3** for picture settings and pick a TV under **TV (make and model)**.
 
@@ -197,7 +202,8 @@ Comparisons against photos of real TVs (a Sony KV-27S22 over RGB, a WEGA KV-27FS
 - NTSC only (no PAL).
 - No component (YPbPr) input; RGB is the closest.
 - The beam scan (F8) is experimental: Windows sometimes skips a refresh and a band of the picture flickers. It is
-  reliable only fullscreen with a fixed refresh rate.
+  reliable only fullscreen with a fixed refresh rate (G-SYNC, FreeSync and dynamic refresh rate off); the program
+  warns when the refresh rate varies.
 - A monitor cannot drive a phosphor stripe as bright as a tube did. To keep brightness and detail, the grille fades
   in bright areas and disappears on pure white, where a real tube still showed it (inside the magnifier it is drawn
   whole by lowering the exposure). Showing it there at full brightness needs HDR: there

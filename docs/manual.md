@@ -1,8 +1,8 @@
 # Retro Perceptual: manual de uso
 
-Versión 1.0.0-beta.3 · diciembre de 2026 · [English](manual-en.md)
+Versión 1.0.0-beta.4 · diciembre de 2026 · [English](manual-en.md)
 
-Cómo usar Retro Perceptual (versión 1.0.0-beta.3): abrir juegos, controles y atajos, elegir la tele, y las herramientas de cámara lenta, pausa, lupa y grabación. Cómo funciona por dentro está en el [documento técnico](tecnico.md).
+Cómo usar Retro Perceptual (versión 1.0.0-beta.4): abrir juegos, controles y atajos, elegir la tele, y las herramientas de cámara lenta, pausa, lupa y grabación. Cómo funciona por dentro está en el [documento técnico](tecnico.md).
 
 ## Primeros pasos
 
@@ -103,16 +103,16 @@ Lo más importante se elige en dos lugares: el **cable**, en el menú **Cable (c
 
 Para comparar rápido, **Ctrl+K** pasa por todos los cables, del más limpio al más sucio: RGB, S-Video, compuesto y RF de 45, 35, 29 y 25 dB. **Ctrl+Mayús+K** va al revés; con el mando, botón central + gatillo izquierdo. Al cambiar el cable, la tele o F2, aparece unos 4 segundos abajo a la izquierda un rótulo con la tele y el cable («Sony Trinitron KV-27S25 · RF 29 dB»), que se va solo. El rótulo también sale en «grabar lo que ves», así el video dice qué se está viendo.
 
-**Tele.** Al elegir un modelo, se cargan sus valores de fábrica: el chip que decodifica el color, el filtro que separa brillo y color, la máscara de fósforo, el tamaño del tubo y el punto del haz. Si después cambias algo, la tele aparece como «modificada a mano». **Valores de fábrica** (abajo a la derecha en F3) vuelve a los de esa consola con la tele elegida. Desde la 1.0.0-beta.3 la lista incluye también la JVC AV-27D302 (serie D), la Sony Trinitron KV-32XBR48 y el monitor Commodore 1084S.
+**Tele.** Al elegir un modelo, se cargan sus valores de fábrica: el chip que decodifica el color, el filtro que separa brillo y color, la máscara de fósforo, el tamaño del tubo y el punto del haz. Si después cambias algo, la tele aparece como «modificada a mano». **Valores de fábrica** (abajo a la derecha en F3) vuelve a los de esa consola con la tele elegida. Desde la 1.0.0-beta.3 la lista incluye también la JVC AV-27D302 (serie D), la Sony Trinitron KV-32XBR48 y el monitor Commodore 1084S. Desde la 1.0.0-beta.4 están la RCA ColorTrak E13169GM (medida con colorímetro) y la RCA CT-100 de 1954, la primera tele a color fabricada en serie: con sus fósforos, lo que se mueve deja una estela amarilla.
 
 **Ajustes de F3**, por grupos:
 
 | Grupo | Qué se ajusta |
 | --- | --- |
-| Tele y cable | Modelo de tele, monitor de PC (DOS) y su tarjeta, cable, separador de brillo y color |
+| Tele y cable | Modelo de tele, monitor de PC (DOS) y su tarjeta, cable, separador de brillo y color, peine adaptable |
 | Color | Color del tubo (fósforos y blanco), decodificador, negro en 7.5 IRE, tinte, gamma del tubo |
 | Perillas | Brillo y contraste de la tele, de este juego o de todo el sistema |
-| Nitidez | Anchos de banda del brillo y del color, tamaño del punto, realce de bordes, trampa del color, modulación de velocidad (SVM) |
+| Nitidez | Anchos de banda del brillo y del color, tamaño del punto y su mínimo con poca corriente, realce de bordes, trampa del color, modulación de velocidad (SVM) |
 | Tubo | Rejilla de fósforo, halación del vidrio, cola del fósforo, limitador de corriente (ABL), sobrebarrido, arrastre del color cuadro a cuadro, entrelazado campo a campo |
 | Imagen | Proporción, resolución interna (PlayStation, N64, PS2), adelanto de cuadros |
 | Tamaños | Tamaño de la tele y distancia del sillón; tamaño de tu monitor y distancia a tus ojos (para el desenfoque del ojo, experimental) |
@@ -122,7 +122,7 @@ Para comparar rápido, **Ctrl+K** pasa por todos los cables, del más limpio al 
 
 **Rejilla de fósforo.** Viene encendida en todas las teles donde cabe en tu pantalla: se apaga sola si cada terna de fósforos ocupa menos de unos 2.5 píxeles. Por eso los monitores profesionales, con máscaras más finas, no la muestran.
 
-**Cola del fósforo.** Viene encendida. Los fósforos verde y azul de un tubo real no se apagan del todo en un cuadro: lo que se mueve sobre un fondo oscuro deja una estela verde azulada, tenue y corta (en la intro de Donkey Kong Country, el logo de Rare al achicarse). Sobre lo claro no se nota. Se apaga en F3 con la casilla «Cola del fósforo».
+**Cola del fósforo.** Viene encendida. Los fósforos verde y azul de un tubo real no se apagan del todo en un cuadro: lo que se mueve sobre un fondo oscuro deja una estela verde azulada, tenue y corta (en la intro de Donkey Kong Country, el logo de Rare al achicarse). Sobre lo claro no se nota. Se apaga en F3 con la casilla «Cola del fósforo». En la CT-100 la estela es amarilla y mucho más fuerte. Debajo hay un deslizador marcado como **curiosidad**: multiplica la persistencia de los fósforos de ×0 a ×8. No es física (×1 es el dato medido) y no se guarda: vuelve a ×1 cada vez que abres el programa.
 
 **F2** quita la tele y muestra los píxeles tal como salen de la consola, para comparar.
 
@@ -240,6 +240,6 @@ Los videos salen en MP4, H.264 4:4:4, que no pierde resolución de color y conse
 - **La pantalla queda negra:** prueba con F2 (píxeles crudos). Si con F2 se ve, el problema está en la simulación; si tampoco, en el núcleo o la tarjeta. En los dos casos, manda registro.txt.
 - **El juego pide un BIOS:** el aviso dice qué archivo falta y dónde va. Tiene que ser exactamente ese archivo, de la región del juego.
 - **No responde el mando:** mira en F6 si aparece detectado. Si no, desconéctalo y vuelve a conectarlo con el programa abierto.
-- **Va lento o a tirones:** F4 muestra la velocidad del juego, el tiempo de la tarjeta y los cortes de sonido. El barrido del haz (F8) necesita una pantalla de 120 Hz o más y un ritmo muy estable; si parpadea, apágalo.
+- **Va lento o a tirones:** F4 muestra la velocidad del juego, el tiempo de la tarjeta y los cortes de sonido. El barrido del haz (F8) necesita una pantalla de 120 Hz o más, a frecuencia fija, y un ritmo muy estable. Si el monitor usa G-SYNC, FreeSync o la frecuencia dinámica de Windows, el barrido pierde refrescos: ponlo en frecuencia fija (en el panel de NVIDIA o AMD, o en Configuración › Pantalla › Pantalla avanzada). Si aun así parpadea, apágalo.
 - **La imagen se ve muy oscura o muy clara:** ajusta el brillo y el contraste con Ctrl+flechas. Tu monitor no es un CRT y cada pantalla responde distinto.
 - **No se crea el video:** revisa el archivo «… ffmpeg.txt» que queda junto a la grabación. Hace falta un ffmpeg con libx264, como el de gyan.dev.

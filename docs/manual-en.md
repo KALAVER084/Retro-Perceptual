@@ -1,8 +1,8 @@
 # Retro Perceptual: user manual
 
-Version 1.0.0-beta.3 · December 2026 · [En español](manual.md)
+Version 1.0.0-beta.4 · December 2026 · [En español](manual.md)
 
-How to use Retro Perceptual (version 1.0.0-beta.3): opening games, controls and shortcuts, choosing the TV, and the slow motion, pause, magnifier and recording tools. How it works inside is in the [technical document](technical.md).
+How to use Retro Perceptual (version 1.0.0-beta.4): opening games, controls and shortcuts, choosing the TV, and the slow motion, pause, magnifier and recording tools. How it works inside is in the [technical document](technical.md).
 
 ## Getting started
 
@@ -103,16 +103,16 @@ The most important choices are in two places: the **cable**, in the **Cable (con
 
 For quick comparisons, **Ctrl+K** steps through every cable, from cleanest to dirtiest: RGB, S-Video, composite and RF at 45, 35, 29 and 25 dB. **Ctrl+Shift+K** goes back; with a controller, center button + left trigger. When the cable, the TV or F2 changes, a label with the TV and cable ("Sony Trinitron KV-27S25 · RF 29 dB") shows at the bottom left for about 4 seconds and goes away by itself. The label also appears in "record what you see", so the video says what is being shown.
 
-**TV.** Choosing a model loads its factory values: the chip that decodes color, the filter that separates brightness and color, the phosphor mask, the tube size and the beam spot. If you then change something, the TV shows as "modified by hand". **Factory defaults** (bottom right in F3) returns to that console's values with the chosen TV. Since 1.0.0-beta.3 the list also has the JVC AV-27D302 (D-Series), the Sony Trinitron KV-32XBR48 and the Commodore 1084S monitor.
+**TV.** Choosing a model loads its factory values: the chip that decodes color, the filter that separates brightness and color, the phosphor mask, the tube size and the beam spot. If you then change something, the TV shows as "modified by hand". **Factory defaults** (bottom right in F3) returns to that console's values with the chosen TV. Since 1.0.0-beta.3 the list also has the JVC AV-27D302 (D-Series), the Sony Trinitron KV-32XBR48 and the Commodore 1084S monitor. Since 1.0.0-beta.4 there are the RCA ColorTrak E13169GM (measured with a colorimeter) and the 1954 RCA CT-100, the first mass-produced color TV: with its phosphors, anything that moves leaves a yellow trail.
 
 **F3 settings**, by group:
 
 | Group | What is set |
 | --- | --- |
-| TV and cable | TV model, PC monitor (DOS) and its card, cable, brightness/color separator |
+| TV and cable | TV model, PC monitor (DOS) and its card, cable, brightness/color separator, adaptive comb |
 | Color | Tube color (phosphors and white), decoder, black at 7.5 IRE, tint, tube gamma |
 | Knobs | TV brightness and contrast, for this game or the whole system |
-| Sharpness | Brightness and color bandwidths, spot size, edge peaking, chroma trap, scan velocity modulation (SVM) |
+| Sharpness | Brightness and color bandwidths, spot size and its minimum at low current, edge peaking, chroma trap, scan velocity modulation (SVM) |
 | Tube | Phosphor grille, glass halation, phosphor afterglow, beam current limiter (ABL), overscan, frame-by-frame chroma crawl, field-by-field interlace |
 | Picture | Aspect ratio, internal resolution (PlayStation, N64, PS2), run-ahead |
 | Sizes | TV size and couch distance; your monitor's size and your eye distance (for the eye blur, experimental) |
@@ -122,7 +122,7 @@ For quick comparisons, **Ctrl+K** steps through every cable, from cleanest to di
 
 **Phosphor grille.** It is on for every TV where it fits on your screen: it turns itself off when each phosphor triad would take less than about 2.5 pixels. That is why professional monitors, with finer masks, do not show it.
 
-**Phosphor afterglow.** On by default. A real tube's green and blue phosphors do not go fully dark within a frame: anything moving over a dark background leaves a faint, short blue-green trail (in Donkey Kong Country's intro, the Rare logo as it shrinks). Over bright areas it does not show. Turn it off in F3 with the "Phosphor afterglow" checkbox.
+**Phosphor afterglow.** On by default. A real tube's green and blue phosphors do not go fully dark within a frame: anything moving over a dark background leaves a faint, short blue-green trail (in Donkey Kong Country's intro, the Rare logo as it shrinks). Over bright areas it does not show. Turn it off in F3 with the "Phosphor afterglow" checkbox. On the CT-100 the trail is yellow and much stronger. Below it there is a slider marked as a **curiosity**: it multiplies phosphor persistence from ×0 to ×8. It is not physics (×1 is the measured data) and it is never saved: it returns to ×1 each time you open the program.
 
 **F2** removes the TV and shows the pixels as they leave the console, for comparison.
 
@@ -240,6 +240,6 @@ Videos come out as MP4, H.264 4:4:4, which loses no color resolution and keeps t
 - **The screen stays black:** try F2 (raw pixels). If F2 shows the picture, the problem is in the simulation; if not, in the core or the graphics card. Either way, send registro.txt.
 - **The game asks for a BIOS:** the message says which file is missing and where it goes. It must be exactly that file, from the game's region.
 - **The controller does not respond:** check in F6 whether it is detected. If not, unplug it and plug it back in with the program open.
-- **It runs slow or stutters:** F4 shows the game's speed, the graphics card's time and sound dropouts. The beam scan (F8) needs a 120 Hz or faster screen and very steady pacing; if it flickers, turn it off.
+- **It runs slow or stutters:** F4 shows the game's speed, the graphics card's time and sound dropouts. The beam scan (F8) needs a 120 Hz or faster screen at a fixed refresh rate, and very steady pacing. If the monitor uses G-SYNC, FreeSync or Windows dynamic refresh rate, the scan loses refreshes: set a fixed refresh rate (in the NVIDIA or AMD panel, or in Settings › Display › Advanced display). If it still flickers, turn it off.
 - **The picture looks too dark or too bright:** adjust brightness and contrast with Ctrl+arrows. Your monitor is not a CRT and every screen responds differently.
 - **The video is not created:** check the "… ffmpeg.txt" file left next to the recording. You need an ffmpeg with libx264, such as the one from gyan.dev.
