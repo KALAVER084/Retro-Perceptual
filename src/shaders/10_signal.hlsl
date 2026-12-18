@@ -1,13 +1,17 @@
-// 0) Salida del DAC de la consola (Super Nintendo de 2 chips): el S-PPU2 sube y baja despacio, y no igual:
-//    medido en una SHVC-CPU-01, unos 100 ns de subida y 250 ns de bajada (10-90 %); 1CHIP, unos 20 ns.
-//    Primer orden con una constante para subir y otra para bajar, por canal: lo claro deja estela a la derecha.
-//    Un hilo por línea, porque cada muestra depende de la anterior.
+// 0) Salida del DAC de la consola (Super Nintendo de 2 chips). Compilación 135 (revisión de beans; Chris Covell, «Super
+//    Famicom / SNES Model 1 Blurry RGB»): la lentitud depende del nivel al que se va, no de si sube o baja. Los saltos
+//    a negro, blanco o un primario puro son rápidos (de negro a blanco ~113 ns, de blanco a negro ~90 ns, salir del gris
+//    87-120 ns; 10-90 %) y los que terminan en un nivel intermedio, lentos (de negro a gris 335-382 ns, de blanco a gris
+//    277-337 ns; Covell: de negro a gris medio, «unos 0.6 µs» hasta asentarse). Primer orden por canal con la constante
+//    del nivel de destino d: τ(d) = τ rápida + (τ lenta - τ rápida) · 4d(1 - d) (máxima en el gris medio: la forma
+//    de esa curva entre los extremos es supuesta). dacR = coeficiente rápido (100 ns), dacF = lento (330 ns).
+//    Un hilo por línea, porque cada muestra depende de la anterior. Antes: 100 ns de subida y 250 de bajada fijos.
 [numthreads(64, 1, 1)] void csDac(uint3 id : SV_DispatchThreadID) {
     uint y = id.x; if (y >= H) return;
     float3 o = consolePix(0, y);
     for (uint k = 0; k < N; k++) {
         float3 c = consolePix(k, y);
-        o += (c - o) * lerp(float3(dacF, dacF, dacF), float3(dacR, dacR, dacR), step(o, c));
+        o += (c - o) * lerp(float3(dacR, dacR, dacR), float3(dacF, dacF, dacF), saturate(4 * c * (1 - c)));
         dstT[uint2(k, y)] = float4(o, 0);
     }
 }

@@ -332,11 +332,15 @@ static bool gpuInit(HWND w) {
 // paralelo (L3 = 100 µH, C35 = 18 pF + la capacidad parásita: resuena en fsc) en serie con el camino del brillo;
 // con R = resistencias del camino (1.2 kΩ de la salida Y del chip más la carga):
 //   H(f) = R / (R + j·Z0·x/(1 - x²)),  x = f/fsc,  Z0 = √(L/C) = 2236 Ω
-// R = 2.1 kΩ ajustada a una captura de una consola real por compuesto (la cascada de Sonic: el color falso entre
-// columnas baja ~19 dB a 3.36 MHz, la frecuencia de la trama en el modo de 320). Es una trampa ancha: el brillo
-// pierde detalle desde ~2 MHz (-2.5 dB a 2 MHz, -10 dB a 3 MHz), el compuesto blando por el que es conocida.
+// Compilación 135 (revisión de beans, crt-beans): el chip no es lo que ablanda (la hoja de datos del CXA1145 da 5.0 MHz
+// para Y); lo hace el condensador de 180 pF a tierra de la placa (C32, «180PF 50V CH» en la lista de partes del manual
+// de servicio de la Mega Drive II con CXA1145) con R47 = 1.2 kΩ y R55 = 1 kΩ (misma lista, versión
+// NTSC-S; que la Mega Drive 1 lleve lo mismo es supuesto): pasabajos de primer orden con R = 1.2 kΩ ∥ 1 kΩ = 545 Ω, fc = 1.62 MHz. La trampa se reajusta para
+// que el total siga dando los -19 dB a 3.36 MHz de la captura de una consola real (la cascada de Sonic): Rt = 4718 Ω.
+// Total: -1.5 dB a 1 MHz, -3 dB a 1.52 MHz (beans: 1.42), -4.6 a 2 MHz, -10.9 a 3 MHz. Antes, sin el condensador,
+// Rt = 2.1 kΩ y la trampa sola hacía todo (-2.4 dB a 2 MHz).
 static int mdTrapKernel(double R, float* out) {
-    const double fsc = 3.579545, Z0 = 2236.0, Rt = 2100.0, pi = 3.141592653589793;
+    const double fsc = 3.579545, Z0 = 2236.0, Rt = 4718.0, pi = 3.141592653589793, Rsh = 1200.0 * 1000.0 / 2200.0, Csh = 180e-12;
     const int M = 2048;
     std::vector<double> h(256, 0.0);
     for (int n = 0; n < 256; n++) {
@@ -344,7 +348,9 @@ static int mdTrapKernel(double R, float* out) {
         for (int m = 1; m <= M / 2; m++) {
             double f = (double)m * R / M, x = f / fsc, d = 1 - x * x; if (fabs(d) < 1e-6) d = 1e-6;
             double Z = Z0 * x / d;                          // reactancia del LC paralelo
-            double re = Rt * Rt / (Rt * Rt + Z * Z), im = -Rt * Z / (Rt * Rt + Z * Z);
+            double re0 = Rt * Rt / (Rt * Rt + Z * Z), im0 = -Rt * Z / (Rt * Rt + Z * Z);
+            double wr = 2 * pi * f * 1e6 * Rsh * Csh, dn = 1 + wr * wr;   // pasabajos RC: 1 / (1 + j·wr)
+            double re = (re0 + im0 * wr) / dn, im = (im0 - re0 * wr) / dn;
             double w = (m == M / 2) ? 1.0 : 2.0, ang = 2 * pi * m * n / M;
             a += w * (re * cos(ang) - im * sin(ang));
         }
@@ -360,10 +366,14 @@ static int mdTrapKernel(double R, float* out) {
 // un condensador, o un condensador y una bobina en serie, a tierra; no afecta a la salida Y del S-Video. Valores que
 // recomienda para NTSC: L = 68 µH, C = 28 pF (resuena en 3.65 MHz). Con la resistencia de entrada del pin, 1.5 kΩ:
 //   H(f) = jX / (Rs + jX),  X = 2πfL - 1/(2πfC)
-// -2.0 dB a 2 MHz, -8.4 a 3 MHz, -28 en la subportadora, -5.1 a 5 MHz. Supuesto: que Sega y Sony montaran los valores
-// recomendados (no se pudieron leer los esquemas). El CXA2075 de las PlayStation posteriores trae la trampa dentro.
-static int cxa1645TrapKernel(double R, float* out) {
-    const double Rs = 1500.0, L = 68e-6, C = 28e-12, pi = 3.141592653589793;
+// -2.0 dB a 2 MHz, -8.4 a 3 MHz, -28 en la subportadora, -5.1 a 5 MHz.
+// Saturn: sigue con los valores de la hoja de datos (supuesto: no se encontraron los de la placa).
+// PlayStation (compilación 135, revisión de beans): la PU-18 (SCPH-5500/5501) monta L507 = 33 µH (lista de partes de su
+// manual de servicio) y 62 pF (leído por beans en las páginas 36-37 y 75-81; el escaneo que se consultó no lo deja leer):
+// resuena en 3.52 MHz, -3 dB en 1.41 MHz, -6 a 2 MHz, -16 a 3 MHz, -35 en la subportadora (beans: -32). Las PlayStation siguientes
+// (PU-22/PU-23, SCPH-7500/9000) cambian de chip: ROHM BH7240AKV-E2 con L507 = 56 µH y C523 = 33 pF (manual de la SCPH-9000).
+static int cxa1645TrapKernel(double R, float* out, double L, double C) {
+    const double Rs = 1500.0, pi = 3.141592653589793;
     const int M = 2048;
     std::vector<double> h(256, 0.0);
     for (int n = 0; n < 256; n++) {
@@ -562,6 +572,7 @@ static void updateChain() {
     double pclkMHz, physLinesPerLine, pixPerScan;
     gP.lineStep = 1.0f / 3.0f; gP.ilace = 0.0f; gP.spc = 12; gP.rT = 6;
     double frameStep = 0;                                 // avance de fase de color por cuadro (en ciclos)
+    double lineCycG = 227.5;                              // ciclos de color por línea (para el entrelazado)
     bool cga = gSys == SYS_PC && gPcMon == 2 && gCgaLoaded;
     if (cga) {
         // CGA: medio punto de 14.318 MHz = 1/4 de ciclo de color; 640 de ancho = 1 medio punto por píxel, 320 = 2.
@@ -591,40 +602,42 @@ static void updateChain() {
             // por eso los artistas tramaban sabiendo cómo se mezclaba). Igual en los juegos de Master System.
             pclk = Wn >= 300 ? 1.875 : 1.5; lineCyc = 228.0; frameStep = 0; dispAspect = 0;
         } else if (gSys == SYS_PS1) {
-            // reloj maestro 53.693 MHz = 15 × subportadora, divisor según el ancho; 3413 ciclos por línea, 263 líneas
+            // reloj maestro 53.693 MHz = 15 × subportadora, divisor según el ancho; 3412.5 ciclos por línea = 227.5 de color
+            // (compilación 135, revisión de beans: mediciones en hardware de psx-spx y pcsx-redux; Mednafen mide 63.55456 µs
+            // por línea con el temporizador de la consola = 227.497 ciclos; antes 3413 = 227.533), 263 líneas
             int div = Wn <= 300 ? 10 : Wn <= 365 ? 8 : Wn <= 420 ? 7 : Wn <= 600 ? 5 : 4;  // anchos con o sin el borde (2800 o 2640 ciclos / divisor)
             // escalado: la fase del color avanza por línea y por cuadro lo mismo que en nativo, para que el
             // patrón de color sea el nativo a la nueva escala (multiplicar los ciclos por X cambiaba la
             // fracción: a 2× quedaba 0.067 por línea y el patrón se deslizaba lento, como agua)
-            pclk = 15.0 / div; lineCyc = 3413.0 / 15.0; frameStep = fmod(263.0 * 3413.0 / 15.0, 1.0);
+            pclk = 15.0 / div; lineCyc = 227.5; frameStep = 0.5;
             dispAspect = 4.0 / 3.0;
         } else if (gSys == SYS_PS2) {
             // PS2: el GS genera el video con un reloj de 54 MHz (cuatro veces la frecuencia de muestreo de video
             // estándar, 13.5 MHz) y 3432 de esos ciclos por línea = 227.5 ciclos de color, como el NTSC de
             // emisión: la fase se invierte en cada línea. Unos 2560 ciclos activos se reparten entre los píxeles.
-            pclk = W * (54.0 / 2560.0) / 3.579545; lineCyc = 227.5; frameStep = Hn > 300 ? 0.75 : 0.5;
+            pclk = W * (54.0 / 2560.0) / 3.579545; lineCyc = 227.5; frameStep = 0.5;
             dispAspect = gWide16 ? 16.0 / 9.0 : 4.0 / 3.0;
         } else if (gSys == SYS_SAT) {
-            // Saturn: reloj de video 28.63636 MHz (8 × subportadora) o 26.8465875 MHz (7.5 ×), un punto cada 4 en baja
-            // resolución: 352 de ancho = 2 × subportadora, 455 puntos por línea = 227.5 ciclos (la fase se invierte
-            // en cada línea, como en las emisoras); 320 de ancho = 1.875 ×, como la Mega Drive en 320, con 427 puntos
-            // por línea = 227.733 ciclos. 263 líneas por cuadro. Alta resolución (640/704): el doble de puntos.
+            // Saturn: reloj de video 28.63636 MHz (8 × subportadora), un punto cada 4 en baja resolución: 352 de ancho =
+            // 2 × subportadora, 455 puntos por línea = 227.5 ciclos (la fase se invierte en cada línea, como en las
+            // emisoras). 320 de ancho (compilación 135, revisión de beans): el PLL pasa ese reloj por 1708/1820 = 61/65
+            // (Spritesmind; Sega Retro: 1708 relojes por línea) = 26.874 MHz, no los 26.8466 que se citan; 427 puntos
+            // por línea siguen siendo 227.5 ciclos (antes 227.733). 263 líneas por cuadro. Alta resolución: el doble.
             bool b352 = (Wn > 336 && Wn <= 400) || Wn > 672;
-            double base = b352 ? 2.0 : 1.875;
+            double base = b352 ? 2.0 : 2.0 * 61.0 / 65.0;
             pclk = Wn > 400 ? 2.0 * base : base;
-            lineCyc = b352 ? 227.5 : 427.0 / 1.875;
-            frameStep = Hn > 300 ? fmod(262.5 * lineCyc, 1.0) : fmod(263.0 * lineCyc, 1.0);
+            lineCyc = 227.5; frameStep = 0.5;
             dispAspect = 0;
         } else if (gSys == SYS_GC) {
             // GameCube: la interfaz de video saca muestras a 13.5 MHz (la frecuencia de muestreo de video estándar),
             // 858 por línea = 227.5 ciclos de color (fase invertida en cada línea); 640 puntos del cuadro por línea
-            pclk = Wn * (13.5 / 640.0) / 3.579545; lineCyc = 227.5; frameStep = Hn > 300 ? 0.75 : 0.5;
+            pclk = Wn * (13.5 / 640.0) / 3.579545; lineCyc = 227.5; frameStep = 0.5;
             dispAspect = gWide16 ? 16.0 / 9.0 : 4.0 / 3.0;
         } else if (gSys == SYS_DC) {
             // Dreamcast: como la GameCube, se toma la frecuencia de muestreo de video estándar (13.5 MHz, 858 muestras
             // por línea = 227.5 ciclos de color) para 640 puntos (supuesto: el reloj de la salida de tele del Dreamcast
             // no está publicado)
-            pclk = Wn * (13.5 / 640.0) / 3.579545; lineCyc = 227.5; frameStep = Hn > 300 ? 0.75 : 0.5;
+            pclk = Wn * (13.5 / 640.0) / 3.579545; lineCyc = 227.5; frameStep = 0.5;
             dispAspect = 4.0 / 3.0;
         } else if (gSys == SYS_A26) {
             // Atari 2600: un punto del TIA dura un ciclo del reloj de color (3.579545 MHz) y una línea tiene 228 ciclos
@@ -634,9 +647,10 @@ static void updateChain() {
         } else if (gSys == SYS_PCE) {
             // PC Engine: el chip de video (HuC6260) cuenta 1365 ciclos del reloj maestro de 21.477 MHz (6 × subportadora)
             // por línea = 227.5 ciclos de color (la fase se invierte en cada línea) y saca un punto cada 4, 3 o 2 de
-            // esos ciclos: 5.37, 7.16 o 10.74 MHz = 1.5, 2 o 3 × subportadora. Cuadro de 262 líneas: 59 605 ciclos,
-            // la fase vuelve igual en cada cuadro
-            pclk = Wn <= 300 ? 1.5 : Wn <= 400 ? 2.0 : 3.0; lineCyc = 227.5; frameStep = 0; dispAspect = 0;
+            // esos ciclos: 5.37, 7.16 o 10.74 MHz = 1.5, 2 o 3 × subportadora. Cuadro de 263 líneas (compilación 135,
+            // revisión de beans: el bit 2 del registro de control del HuC6260 cambia entre 262 y 263 líneas, y la mayoría
+            // de los juegos usa 263; MAME arranca en 263): la fase se invierte en cada cuadro. El núcleo no informa el bit.
+            pclk = Wn <= 300 ? 1.5 : Wn <= 400 ? 2.0 : 3.0; lineCyc = 227.5; frameStep = 0.5; dispAspect = 0;
         } else if (gSys == SYS_32X) {
             // 32X: la imagen sigue los tiempos de la Mega Drive (la 32X mezcla su video con el RGB de la consola y lo pasa
             // por su propio codificador, un Rohm a medida sin hoja de datos)
@@ -644,11 +658,11 @@ static void updateChain() {
         } else if (gSys == SYS_C64) {
             // Commodore 64 (VIC-II 6567, NTSC): reloj de puntos de 8.1818 MHz = 16/7 × subportadora, 520 puntos por línea =
             // 227.5 ciclos de color (fase invertida en cada línea) y 263 líneas: la fase avanza medio ciclo por cuadro
-            pclk = Wn > 600 ? 8.0 / 7.0 : 16.0 / 7.0; lineCyc = 227.5; frameStep = 0.5; dispAspect = 0;
+            pclk = Wn > 600 ? 32.0 / 7.0 : 16.0 / 7.0; lineCyc = 227.5; frameStep = 0.5; dispAspect = 0;   // ancho: píxeles duplicados = el doble por ciclo (compilación 135; antes 8/7, error de 4×)
         } else if (gSys == SYS_VID) {
             // Ventana de Windows: como la salida de un reproductor de DVD, 704 muestras activas a 13.5 MHz (la frecuencia
             // de muestreo de video estándar: 858 por línea = 227.5 ciclos de color, fase invertida en cada línea), 480i, 4:3
-            pclk = Wn * (13.5 / 704.0) / 3.579545; lineCyc = 227.5; frameStep = Hn > 300 ? 0.75 : 0.5;
+            pclk = Wn * (13.5 / 704.0) / 3.579545; lineCyc = 227.5; frameStep = 0.5;
             dispAspect = 4.0 / 3.0;
         } else if (gSys == SYS_NAO) {
             // Naomi a 31 kHz: se toman los tiempos de VGA (640 puntos a 25.175 MHz, línea de 31.78 µs); supuesto. RGB.
@@ -668,7 +682,7 @@ static void updateChain() {
         else { gParX = 1.5 / pclk * 8.0 / 7.0; pixPerScan = 1.0 / gParX; }  // píxel 8:7 a 1.5 × subportadora
         pclkMHz = pclk * 3.579545;
         gP.spc = (float)(spp * pclk);                     // muestras por ciclo de color (puede ser fraccionario)
-        gP.lineStep = (float)fmod(lineCyc, 1.0);
+        gP.lineStep = (float)fmod(lineCyc, 1.0); lineCycG = lineCyc;
         gP.ilace = ilace ? 1.0f : 0.0f;
         gP.cable = isArcadeSys(gSys) ? 2 : cfg.cable;      // el monitor de arcade solo tenía entrada RGB
         physLinesPerLine = ilace ? 0.5 : 1.0;
@@ -714,15 +728,22 @@ static void updateChain() {
         pixPerScan = 0.75 * W / phys;                     // pantalla 4:3: ancho de una línea física en píxeles
     }
     double R = pclkMHz * spp;
-    {   // DAC de la Super Nintendo de 2 chips: 10-90 % = 2.197 τ; τ de subida 100/2.197 ns y de bajada 250/2.197 ns
+    {   // DAC de la Super Nintendo de 2 chips (ver csDac): 10-90 % = 2.197 τ; τ rápida 100/2.197 ns (saltos a los extremos)
+        // y lenta 330/2.197 ns (saltos a un nivel intermedio)
         gP.dac = (gSys == SYS_SNES && !cga && !cfg.snes1) ? 1 : 0;
         gP.dacR = (float)(1.0 - exp(-1.0 / (R * 0.100 / 2.197)));
-        gP.dacF = (float)(1.0 - exp(-1.0 / (R * 0.250 / 2.197)));
+        gP.dacF = (float)(1.0 - exp(-1.0 / (R * 0.330 / 2.197)));
     }
     gP.W = W; gP.H = H; gP.N = W * spp; gP.spp = spp;
     // La línea 240 de cada dos cuadros es 4 ciclos maestros más corta (2/3 de ciclo de color):
     // la fase avanza +1/3 y +2/3 alternadamente, así que el color alterna entre solo 2 posiciones.
+    // Entrelazado (compilación 135, revisión de beans; Poynton, «Four-field NTSC sequence»): las sincronías horizontales
+    // no se interrumpen, la media línea va en la sincronía vertical. Cada línea empieza en un número entero de líneas:
+    // el segundo campo va 263 líneas después del primero (en el sombreador) y un cuadro de color (2 campos, 525 líneas)
+    // avanza 525 × ciclos por línea (0.5 con 227.5: cuadros A y B a 0° y 180°). El contador cuenta campos: el avance
+    // va cada 2. Antes: 0.75 por cuadro y el segundo campo a +1 línea (en 480i de la Super Nintendo, fase equivocada).
     if (!cfg.crawl || !isTV(gSys)) gP.framePhase = 0.0f;
+    else if (gP.ilace > 0.5f) gP.framePhase = (float)fmod((double)(gFrameCount >> 1) * fmod(525.0 * lineCycG, 1.0), 1.0);
     else if (gSys == SYS_SNES) gP.framePhase = (gFrameCount & 1) ? (1.0f / 3.0f) : 0.0f;
     else if (gSys == SYS_NES) gP.framePhase = (gFrameCount & 1) ? (2.0f / 3.0f) : 0.0f;   // 8 pasos de reloj tras el cuadro impar
     else gP.framePhase = (float)fmod(gFrameCount * frameStep, 1.0);
@@ -749,7 +770,7 @@ static void updateChain() {
         bool trapSys = gSys == SYS_MD || gSys == SYS_SAT || gSys == SYS_PS1;   // CXA1145 (Mega Drive) o CXA1645 (Saturn, PS1)
         if (trapSys && cfg.cable == 0 && !cga) {
             if (R != lastR || gSys != lastS) {
-                rp = gSys == SYS_MD ? mdTrapKernel(R, kp) : cxa1645TrapKernel(R, kp); lastR = R; lastS = gSys;
+                rp = gSys == SYS_MD ? mdTrapKernel(R, kp) : gSys == SYS_PS1 ? cxa1645TrapKernel(R, kp, 33e-6, 62e-12) : cxa1645TrapKernel(R, kp, 68e-6, 28e-12); lastR = R; lastS = gSys;
                 logf("Codificador de la consola: trampa del brillo de %d muestras\n", rp + 1); }
             gP.rP = rp; memcpy(gP.kP, kp, sizeof(kp)); }
         else gP.rP = 0; }
@@ -1159,7 +1180,7 @@ static void ovDraw(ID3D11Texture2D* bb) {
     D3D11_TEXTURE2D_DESC bd; bb->GetDesc(&bd);
     CtxLock lk; hdBind(false);
     // en pantalla completa, fuera de la cámara lenta, el recuadro muestra los avisos que en ventana van en el título
-    static std::wstring built; const std::wstring& want = gSlowMo ? gOvText : gMsg;
+    static std::wstring built; const std::wstring want = gSlowMo ? gOvText : (GetTickCount() < gMsgUntil && !gMsg.empty()) ? gMsg : gStatsOv;
     if (want != built) { built = want; gOvDirty = true; }
     if (gOvDirty || !ovSRV) ovBuild((int)bd.Height, want);
     if (!ovSRV) return;
@@ -1315,7 +1336,7 @@ static void draw() {
     { CtxLock lk; gpuTimePoll(); gpuTimeBegin(); }
     drawReal();
     // mientras se graba lo que ves, los avisos van solo al título (no salen en el video)
-    if (!gScrOn && ((gSlowMo && gOvShow && gLoaded) || (gFull && !gSlowMo && GetTickCount() < gMsgUntil && !gMsg.empty()))) ovDraw(bb);
+    if (!gScrOn && ((gSlowMo && gOvShow && gLoaded) || (gFull && !gSlowMo && ((GetTickCount() < gMsgUntil && !gMsg.empty()) || (gLoaded && !gStatsOv.empty()))))) ovDraw(bb);
     labelDraw(bb);
     { CtxLock lk; gpuTimeEnd(); }
     gDrawDirty = false; lastDim = gBeamDim; gLastRender = qpcMs();
@@ -1378,6 +1399,34 @@ static void dotMaskParams(CBF& f, double pitch, double pxmm, bool quiet) {
     double norm = sum / np;
     f.grille = 3.0f; f.gr[0] = (float)d; f.gr[1] = (float)Vp; f.gr[2] = (float)r; f.gr[3] = (float)norm; f.gr2[0] = (float)(peak / norm);
 }
+// Rejilla de cada tele para la lista de F3 (compilación 137): con el alto de la imagen en píxeles (el del tubo), dice si
+// la rejilla no cabe (0, solo con la lupa), se dibuja sin alinear (1) o con píxeles enteros por color (2: terna de 3
+// píxeles o un múltiplo exacto). Misma regla que grilleParams y dotMaskParams; los puntos en filas desplazadas nunca dan
+// píxeles enteros por color. ppt: píxeles por terna sin redondear (filas, en la máscara de puntos); minH: el alto mínimo
+// de la imagen en que se dibuja.
+static float gGrilleTubeH = 0;   // el alto del tubo en píxeles del último cuadro (sin la lupa)
+static int tvGrilleState(int model, double tubeHpx, double* ppt, int* pDrawn, int* minH) {
+    const TvMask& m = TV_MASKS[model];
+    double inch = !tvOwn(model) ? TV_MODELS[model].inches : gView.tvIn, mmH = 0.6 * 25.4 * inch;
+    if (tvHypo(model)) {   // tele hipotética: siempre 3 píxeles por terna; ppt devuelve el paso en mm
+        if (ppt) *ppt = 3.0 * mmH / std::max(tubeHpx, 1.0); if (pDrawn) *pDrawn = 3; if (minH) *minH = 0; return 2; }
+    auto st = [&](double H, double* pf, int* pd) -> int {
+        double pxmm = H / mmH;
+        if (m.slot == 2) {
+            double rowsE = m.pitch * pxmm / 2, X3e = 3 * m.pitch / sqrt(3.0) * pxmm;
+            double rowsI = std::max(1.0, floor(rowsE + 0.5)), X3 = std::max(3.0, floor(X3e + 0.5));
+            if (pf) *pf = rowsE; if (pd) *pd = (int)rowsI;
+            return (rowsI >= 2 && fabs(rowsI / rowsE - 1) <= 0.15 && fabs(X3 / X3e - 1) <= 0.15) ? 1 : 0;
+        }
+        double Pf = m.pitch * pxmm, P = floor(Pf + 0.5);
+        if (pf) *pf = Pf; if (pd) *pd = (int)P;
+        if (Pf < 2.5) return 0;
+        return ((int)P % 3 == 0) ? 2 : 1;
+    };
+    if (minH) { *minH = 0; for (int H = 200; H <= 9000; H++) if (st(H, nullptr, nullptr)) { *minH = H; break; } }
+    return st(tubeHpx, ppt, pDrawn);
+}
+static void refreshTvGrille();
 static void grilleParams(CBF& f, float tubeHpx, bool quiet = false) {
     f.grille = 0;
     if (!gGrilleOn || !gSpotTube || gRaw) return;
@@ -1390,10 +1439,26 @@ static void grilleParams(CBF& f, float tubeHpx, bool quiet = false) {
         // máscara de monitor.
         if (gPcMon == PCM_CGACOMP) return;
         const PcMonitor& M = PC_MONS[gPcMon];
-        float pitch = gPcMon == PCM_SONY15 ? 0.25f : gPcMon == PCM_5153 ? 0.38f : gPcMon == PCM_5154 ? 0.31f : 0.28f;
+        if (gPcMon == PCM_5153H) {
+            // IBM 5153 hipotético: puntos de 2 × 2 píxeles de un solo color, en filas de 2 píxeles corridas medio punto;
+            // cada color cubre un tercio de los píxeles (luz concentrada 3 veces, como la rejilla de 3 píxeles). Con la
+            // lupa, la misma máscara ampliada. gr.x: lado del punto en píxeles
+            double s = gGrilleTubeH > 100 ? tubeHpx / gGrilleTubeH : 1.0;
+            static double lastD = -1;
+            if (!quiet && fabs(s - lastD) > 0.01) { lastD = s; logf("5153 hipotético: puntos de %.2f píxeles (%.3f mm de paso)\n", 2 * s, 3.46 * M.hMm / std::max(1.0f, gGrilleTubeH)); }
+            f.grille = 4.0f; f.gr[0] = (float)(2 * s); f.gr[1] = 0; f.gr[2] = 0; f.gr[3] = 1.0f / 3; f.gr2[0] = 3.0f;
+            // con la lupa (compilación 146): en las mismas posiciones, puntos redondos con negro entre ellos, como los de
+            // los perfiles reales (60 % del área cubierta de fósforo: radio = lado × raíz(0.6 / pi)); a tamaño normal, los
+            // cuadros de 2 × 2 son lo que cabe de esos puntos en los píxeles de la pantalla
+            if (s > 1.5) { f.gr[1] = 1; f.gr[2] = (float)(2 * s * sqrt(0.6 / 3.141592653589793)); f.gr[3] = 0.2f; f.gr2[0] = 5.0f; }
+            return;
+        }
+        float pitch = (gPcMon == PCM_SONY15 || gPcMon == PCM_SONY15H) ? 0.25f : (gPcMon == PCM_5153 || gPcMon == PCM_5153H) ? 0.38f : gPcMon == PCM_5154 ? 0.31f : 0.28f;
         double pxmm = tubeHpx / M.hMm;
-        if (gPcMon == PCM_SONY15) {
+        if (gPcMon == PCM_SONY15 || gPcMon == PCM_SONY15H) {
             double Pf = pitch * pxmm;
+            // 15sf hipotético: 3 píxeles por terna con la imagen normal; con la lupa, la misma máscara ampliada
+            if (gPcMon == PCM_SONY15H && gGrilleTubeH > 100) Pf = 3.0 * tubeHpx / gGrilleTubeH;
             static double lastS = -1;
             if (!quiet && fabs(Pf - lastS) > 0.01) { lastS = Pf; logf("rejilla: %.2f píxeles por terna%s\n", Pf, Pf < 2.5 ? " (no cabe: apagada)" : ""); }
             if (Pf < 2.5) return;
@@ -1408,13 +1473,22 @@ static void grilleParams(CBF& f, float tubeHpx, bool quiet = false) {
     int slot; float pitch, inch;
     if (gSys == SYS_ARC) { slot = 1; pitch = 0.74f; inch = 18.0f; }        // Wells-Gardner K7000 de 19" (18" visibles): tubo Zenith de ranuras, 0.74 mm (A48ACB32X)
     else if (gSys == SYS_NAO) { slot = 1; pitch = 0.80f; inch = 27.0f; }   // Nanao de 29" (tubo de 68 cm): ranuras, 0.80 mm en el centro (A68KZN696X, el de la MS-2930)
-    else { const TvMask& m = TV_MASKS[gTvModel]; slot = m.slot; pitch = m.pitch; inch = gTvModel > 0 ? TV_MODELS[gTvModel].inches : gView.tvIn; }
+    else { const TvMask& m = TV_MASKS[gTvModel]; slot = m.slot; pitch = m.pitch; inch = !tvOwn(gTvModel) ? TV_MODELS[gTvModel].inches : gView.tvIn; }
+    bool hypo = gSys != SYS_ARC && gSys != SYS_NAO && tvHypo(gTvModel);
+    if (hypo && gGrilleTubeH > 100) {
+        // tele hipotética (compilación 138): rejilla de apertura con el paso que da 3 píxeles por terna en la imagen de
+        // ahora (sin la lupa; con la lupa la misma máscara se ve ampliada)
+        slot = gTvModel == 0 ? 0 : 1; pitch = (float)(3.0 * 0.6 * 25.4 * inch / gGrilleTubeH);
+        static double lastH = -1;
+        if (!quiet && fabs(gGrilleTubeH - lastH) > 0.5) { lastH = gGrilleTubeH; logf("tele hipotética: %ls de %.3f mm (3 píxeles por terna con %.0f líneas de tubo)\n", slot ? L"ranuras" : L"rejilla", pitch, (double)gGrilleTubeH); }
+    }
     if (slot == 2) { dotMaskParams(f, pitch, tubeHpx / (0.6 * 25.4 * inch), quiet); return; }   // máscara de puntos (RCA CT-100)
     double pxmm = tubeHpx / (0.6 * 25.4 * inch), Pf = pitch * pxmm;
     static double lastP = -1;
     if (!quiet && fabs(Pf - lastP) > 0.01) { lastP = Pf; logf("rejilla: %.2f píxeles por terna%s\n", Pf, Pf < 2.5 ? " (no cabe: apagada)" : ""); }
     if (Pf < 2.5) return;
     double P = floor(Pf + 0.5), Pv = std::max(1.0, floor(0.75 * pxmm + 0.5)), bf = slot ? 0.2 : 0.0, hw = 0.1 * P;
+    if (hypo && slot) Pv = 2 * P;   // Commodore 1084S hipotético: ranuras del doble de alto que la terna (ver TV_MODELS)
     double mh = 0, mv = 1;
     for (int a = 0; a < (int)P; a++) for (int k = 0; k < 3; k++) mh = std::max(mh, grCov(a, (2 * k + 1) * P / 6 - hw, (2 * k + 1) * P / 6 + hw, P));
     if (slot) {
@@ -1426,6 +1500,11 @@ static void grilleParams(CBF& f, float tubeHpx, bool quiet = false) {
     double norm = 0.2 * (1 - bf);                  // promedio de área cubierta: 60 % de un tercio, por lo que dejan los puentes
     f.grille = slot ? 2.0f : 1.0f;
     f.gr[0] = (float)P; f.gr[1] = (float)Pv; f.gr[2] = (float)bf; f.gr[3] = (float)norm; f.gr2[0] = (float)(mh * mv / norm);
+    // Hilos amortiguadores (compilación 140), solo en la tele hipotética de rejilla: dos hilos de tungsteno horizontales
+    // que sostienen la rejilla de apertura, repartidos a la misma distancia (a 1/3 y 2/3 del alto; manual de servicio
+    // Sony CTV-25), de 10 a 30 µm de diámetro (patentes US5382871 y US4682965): 25 µm. Su sombra quita luz en la fila
+    // que cruzan; con 27" y 1600 líneas, un 10 % de una fila. gr.y lleva la distancia al centro, gr2.w el ancho (px).
+    if (hypo && !slot && gWires) { f.gr[1] = (float)(tubeHpx / 6.0); f.gr2[3] = (float)(0.025 * pxmm); }
 }
 // Destino fuera de pantalla para exportar grabaciones (versión 104): si está puesto, drawReal dibuja ahí, a ese tamaño
 static void drawReal() {
@@ -1454,6 +1533,7 @@ static void drawReal() {
     CBF f{}; f.rect[0] = floorf((cw - w) / 2); f.rect[1] = floorf((ch - h) / 2); f.rect[2] = w; f.rect[3] = h;
     if (!lu) gImgRc = { (LONG)f.rect[0], (LONG)f.rect[1], (LONG)(f.rect[0] + w), (LONG)(f.rect[1] + h) };
     float tubeH = ((gRot & 1) ? w : h) / (gWide16 ? 0.75f : 1.0f);   // (modo 16:9 de la tele: la imagen ocupa 3/4 del alto del tubo)
+    if (!lu && fabsf(tubeH - gGrilleTubeH) > 0.5f) { gGrilleTubeH = tubeH; refreshTvGrille(); }   // la lista de teles de F3
     if (lu) {   // el punto (gLuCx, gLuCy) de la ventana cae en el centro del cuadrado; todo gLuZ veces más grande
         f.rect[0] = gLuSide / 2 - (gLuCx - f.rect[0]) * gLuZ; f.rect[1] = gLuSide / 2 - (gLuCy - f.rect[1]) * gLuZ;
         f.rect[2] = w * gLuZ; f.rect[3] = h * gLuZ; tubeH *= gLuZ;
@@ -1484,7 +1564,7 @@ static void drawReal() {
         // obturador de la cámara a esa velocidad); la ganancia solo amplifica para ver la cola, y se avisa en pantalla
         { double hz = gDispHz; if (hz < 30) hz = 60; f.sm3[0] = (float)std::max(0.01, gSmSpeed / hz); f.sm3[1] = (float)(ldexp(1.0, gSmExp) * smAutoGain()); }
     }
-    f.beamK = (float)gBeamK; f.beamSub = (float)gBeamSub; f.beamBack = (float)gBeamBack; grilleParams(f, tubeH, lu); f.gr2[1] = lu ? 1.0f : 0.0f; f.gr2[2] = cfg.spotMin;   // lupa: rejilla entera (ver grilleMask)
+    f.beamK = (float)gBeamK; f.beamSub = (float)gBeamSub; f.beamBack = (float)gBeamBack; f.gr2[3] = 0; grilleParams(f, tubeH, lu); f.gr2[1] = lu ? 1.0f : 0.0f; f.gr2[2] = cfg.spotMin;   // lupa: rejilla entera (ver grilleMask)
     f.gainB = cfg.gain; f.prevOk = gPrevOk ? 1.0f : 0.0f; f.dimB = gBeamDim; f.ssF = (float)(gP.ssX > 1 ? gP.ssX : 1);
     tubeColorMatrix(cfg.color, f.cm); f.ovs = isTV(gSys) || (gSys == SYS_PC && gPcMon == 2) ? cfg.overscan : 0.0f; f.nesF = gSys == SYS_NES ? 1.0f : 0.0f;
     // desenfoque del ojo (solo con tubo de tele y sin píxeles crudos)

@@ -43,9 +43,9 @@ head("A.1  Subcarrier advance per line s = fractional part of cycles per line")
 for name, cyc in (
     ("NES / Super NES (1364/6)", 1364 / 6),
     ("Mega Drive (3420/15)", 3420 / 15),
-    ("PlayStation (3413/15)", 3413 / 15),
+    ("PlayStation (3412.5/15)", 3412.5 / 15),
     ("N64, PS2, GameCube, PCE, C64", 227.5),
-    ("Saturn 320 mode (427 dots / 1.875)", 427 / 1.875),
+    ("Saturn 320 mode (427 / (2 x 61/65))", 427 / (2 * 61 / 65)),
 ):
     print(f"{name:36s} {cyc:9.4f} cycles  s = {cyc - math.floor(cyc):.4f}")
 
@@ -63,26 +63,32 @@ print("NES levels normalised (mV - 312) / 788:")
 for mv in (228, 616, 192, 500, 840, 256, 676, 552, 448, 896, 880, 712):
     print(f"  {mv:5d} mV -> {(mv-312)/788:+.3f}")
 
-head("A.3  CXA1645 series-LC luma trap, 68 uH + 28 pF, assumed 1.5 kOhm source")
-L, C, Rs = 68e-6, 28e-12, 1500.0
-for f in (1e6, 2e6, 3e6, FSC, 5e6):
-    X = 2 * math.pi * f * L - 1 / (2 * math.pi * f * C)
-    print(f"{f/1e6:5.2f} MHz {20*math.log10(abs(1j*X/(Rs+1j*X))):6.1f} dB")
-print(f"resonance {1/(2*math.pi*math.sqrt(L*C))/1e6:.3f} MHz")
+head("A.3  CXA1645 series-LC luma trap, assumed 1.5 kOhm source")
+Rs = 1500.0
+for label, L, C in (("Saturn, datasheet values 68 uH + 28 pF", 68e-6, 28e-12),
+                    ("PlayStation PU-18, 33 uH + 62 pF", 33e-6, 62e-12)):
+    print(label)
+    for f in (1e6, 1.41e6, 2e6, 3e6, FSC, 5e6):
+        X = 2 * math.pi * f * L - 1 / (2 * math.pi * f * C)
+        print(f"  {f/1e6:5.2f} MHz {20*math.log10(abs(1j*X/(Rs+1j*X))):6.1f} dB")
+    print(f"  resonance {1/(2*math.pi*math.sqrt(L*C))/1e6:.3f} MHz")
+Rsh = 1200 * 1000 / 2200
+print(f"Mega Drive 1 shunt RC: R47 || R55 = {Rsh:.0f} Ohm, 180 pF -> fc = "
+      f"{1/(2*math.pi*Rsh*180e-12)/1e6:.2f} MHz")
 
-head("A.4  2-chip Super NES edges: first order, tau = t(10-90 %) / 2.197")
-for name, t in (("rise", 100e-9), ("fall", 250e-9)):
-    tau = t / 2.197
+head("A.4  2-chip Super NES edges: first order, tau = t(10-90 %) / 2.197, t set by the target level")
+def snes_t(c):
+    return 100e-9 + (330e-9 - 100e-9) * 4 * c * (1 - c)
+for name, c in (("to black or white", 0.0), ("to medium grey", 0.5)):
+    tau = snes_t(c) / 2.197
     print(
-        f"{name}: tau {tau*1e9:.1f} ns; "
+        f"{name}: t(10-90 %) {snes_t(c)*1e9:.0f} ns, tau {tau*1e9:.1f} ns; "
         f"after one 186 ns pixel {math.exp(-186e-9/tau)*100:.1f} % remains"
     )
 
 head("A.5  Comb residues and two-pole RC time constants")
 for name, s in (
     ("s = 1/2", 0.5),
-    ("s = 0.533", 0.533),
-    ("s = 0.733", 0.733),
     ("s = 1/3", 1 / 3),
     ("s = 0", 0.0),
 ):
@@ -277,11 +283,14 @@ def check(name, got, want, tol):
 
 check("A.1 NES s", 1364 / 6 % 1, 1 / 3, 1e-9)
 check("A.1 Mega Drive s", 3420 / 15 % 1, 0.0, 1e-9)
-check("A.1 PlayStation s", 3413 / 15 % 1, 0.5333, 5e-5)
-check("A.1 Saturn 320 s", 427 / 1.875 % 1, 0.7333, 5e-5)
+check("A.1 PlayStation s", 3412.5 / 15 % 1, 0.5, 1e-9)
+check("A.1 Saturn 320 s", 427 / (2 * 61 / 65) % 1, 0.5, 1e-9)
 check("A.1 PC Engine 1365/6", 1365 / 6, 227.5, 1e-9)
 check("A.2 ACC gain", std / fund_n, 0.712, 5e-4)
 check("A.3 trap resonance MHz", 1 / (2 * math.pi * math.sqrt(68e-6 * 28e-12)) / 1e6, 3.65, 0.01)
+check("A.3 PU-18 resonance MHz", 1 / (2 * math.pi * math.sqrt(33e-6 * 62e-12)) / 1e6, 3.52, 0.01)
+check("A.3 Mega Drive shunt fc MHz", 1 / (2 * math.pi * 1200 * 1000 / 2200 * 180e-12) / 1e6, 1.62, 0.005)
+check("A.4 SNES tau to grey ns", snes_t(0.5) / 2.197 * 1e9, 150.2, 0.05)
 check("A.7 width at 5 %", k5, 4.895, 5e-4)
 check("A.7 prior-art sigma wide", 2.30 / k5 / line, 0.26, 0.005)
 check("A.7 prior-art sigma tall", 3.49 / k5 / line, 0.40, 0.005)

@@ -82,6 +82,7 @@ static void saveKnobs() {   // guarda las del juego, o las borra si ya no tiene 
 static std::vector<uint8_t> gRomData;
 static retro_keyboard_event_t gKbCb = nullptr;
 static std::wstring gMsg; static DWORD gMsgUntil = 0;
+static std::wstring gStatsOv;   // compilación 148: los números de F4, que en pantalla completa van en el recuadro (no hay título)
 static bool gFull = false;   // pantalla completa
 // Valores por defecto de las opciones que declara cada núcleo (clave → valor)
 static std::vector<std::pair<std::string, std::string>> gOptDef;

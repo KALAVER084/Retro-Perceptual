@@ -6,7 +6,7 @@ cable and the TV's circuits, to a measured electron beam drawing on phosphor thr
 
 Every stage is grounded in equations, datasheets, patents or explicitly documented assumptions.
 
-**Current release: 1.0.0-beta.4.** **[Download it from Releases](https://github.com/KALAVER084/Retro-Perceptual/releases/tag/v1.0.0-beta.4)**. What changed is listed in each release.
+**Current release: 1.0.0-beta.5.** **[Download it from Releases](https://github.com/KALAVER084/Retro-Perceptual/releases/tag/v1.0.0-beta.5)**. What changed is listed in each release.
 Saturn, GameCube, the window capture and both video recorders are the least tested parts; reports are very welcome.
 
 ![Super Metroid on a Sony Trinitron over composite](docs/images/metroid-compuesto.jpg)
@@ -83,12 +83,12 @@ with every value tied to its source and confidence: [NTSC](research/CRT-picture-
   PlayStation 2, Sega Saturn, GameCube, Dreamcast, Atari 2600, PC Engine / TurboGrafx-16, Commodore 64, arcade
   (FinalBurn Neo; Naomi and Atomiswave via Flycast) and DOS (DOSBox Pure). The cores are bundled in the release.
 - **TV profiles**, each built from data on its chip, separator and tube:
-  Sony Trinitron KV-27S22 (default) and KV-27S25, Sony Trinitron KV-32XBR48, Sony WEGA KV-27FS, Panasonic
+  Sony Trinitron KV-27S22 and KV-27S25, Sony Trinitron KV-32XBR48, Sony WEGA KV-27FS, Panasonic
   CT-27SF35, RCA F27676BC, Philips-Magnavox TP2784, JVC AV-27D302 (D-Series), RCA ColorTrak E13169GM (measured with a
   colorimeter), the 1954 RCA CT-100 (the first mass-produced color TV), the Commodore 1084S monitor, Sony
   PVM-14M2U / PVM-20M2U / PVM-20M4U and BVM-20F1U.
 - **Arcade monitors:** a 19" Wells-Gardner K7000 (15 kHz) and a 29" Nanao (31 kHz, Naomi).
-- **PC monitors for DOS:** IBM 5153 (CGA), IBM 5154 (EGA), IBM 8513 (VGA), NEC MultiSync 3D, Sony Multiscan 15sf,
+- **PC monitors for DOS:** IBM 5153 (CGA), IBM 5154 (EGA), IBM 8513 (VGA), NEC MultiSync 3D, Sony Multiscan 15sf (the 15sf and the 5153 also come as hypothetical versions with their mask fitted to any screen),
   and a TV over composite for CGA artifact colors.
 - **Phosphor grille** per tube, sized from the tube's real pitch. It turns itself off when the mask is too fine for
   your screen (under 2.5 pixels per triad) instead of producing moiré.
@@ -154,9 +154,9 @@ refreshes, which is enough to turn these estimates into real requirements.
 
 ## Getting started
 
-1. Download the [1.0.0-beta.4 release](https://github.com/KALAVER084/Retro-Perceptual/releases/tag/v1.0.0-beta.4) and unzip the whole folder (the program and the core `.dll` files stay together).
+1. Download the [1.0.0-beta.5 release](https://github.com/KALAVER084/Retro-Perceptual/releases/tag/v1.0.0-beta.5) and unzip the whole folder (the program and the core `.dll` files stay together).
 2. Open `Retro Perceptual.exe` and drag a game onto the window, or use **File > Open game**.
-3. Press **F3** for picture settings and pick a TV under **TV (make and model)**.
+3. Press **F3** for picture settings and pick a TV under **TV (make and model)**. F3 opens in a simple view with the main choices; everything else is under **Advanced…**.
 
 You supply the games. Some systems need BIOS files from a console you own (PlayStation 2, Saturn, Naomi, Neo Geo,
 PC Engine CD); they are not included, and the program tells you which file it needs and where to put it. GameCube
@@ -184,6 +184,55 @@ The interface is in English by default; Spanish is under **Language / Idioma**. 
 | F11 or Alt+Enter | Fullscreen |
 
 In DOS the whole keyboard belongs to the game, so shortcuts take Ctrl+Alt in front.
+
+## Which TV for your screen
+
+The phosphor grille is drawn at full screen only when each trio (red, green, blue) covers at least 2.5 pixels of
+your display; below that it is turned off, and only the magnifier (**Ctrl+L**) shows it. It looks sharpest when each
+color gets whole pixels: 3 pixels per trio (one per color, on top of your panel's own subpixels) or an exact multiple.
+Figures are for a 4:3 picture filling the screen height; in a smaller window the grille gets smaller and may switch off.
+You don't need the tables to choose: in **F3**, every TV in the list says how its grille comes out with your current
+picture (sharp, visible or magnifier only).
+For a sharp grille on any screen, keep the first option, the **hypothetical TV** (the default since build 142): each console's own profile with an
+aperture grille whose pitch is fitted to exactly 3 pixels per triad. It is not a real model (at 1080 its grille is
+coarser than any TV of that size had). The last option, the **hypothetical Commodore 1084S**, keeps that monitor's values and fits its slot mask the same way.
+
+**Recommended TVs** (sharpest grille; pixels per trio and how much the rounding changes its real size):
+
+| Screen | Recommended | Pixels per trio | Also sharp |
+| --- | --- | --- | --- |
+| 1080 | Sony Trinitron KV-13M20 (consoles); Wells-Gardner K7000 (arcade) | 3 (−8 %); 3 (+3 %) | — |
+| 1440 | JVC AV-27D302; Commodore 1084S or RCA ColorTrak | 3 (−1 %); 3 (−2 %) | Panasonic, RCA (1990s), Philips and Nanao: 3 (+7 %) |
+| 1600 | Sony Trinitron KV-32XBR48; KV-27S22 / S25 | 3 (+2 %); 3 (+3 %) | Panasonic, RCA (1990s), Philips and Nanao: 3 (−4 %); 1084S and ColorTrak: 3 (−12 %) |
+| 2160 (4K) | Sony PVM-20M2U; Wells-Gardner K7000 (arcade) | 3 (+1 %); 6 (+3 %) | PVM-14M2U: 3 (+10 %) |
+| 4320 (8K) | JVC AV-27D302; Commodore 1084S or RCA ColorTrak; Sony PVM-20M2U | 9 (−1 %); 9 (−2 %); 6 (+1 %) | K7000: 12 (+3 %) |
+
+**Grille visible from** (lowest screen height, in lines, at which each profile draws its grille):
+
+| Profile | Size | Mask | Visible from |
+| --- | --- | --- | --- |
+| Sony Trinitron KV-13M20 | 13" | aperture grille 0.60 mm | 1080 (826 lines) |
+| Wells-Gardner K7000 (arcade) | 19" | slot 0.74 mm | 1080 (927) |
+| Commodore 1084S, RCA ColorTrak E13169GM | 13" | slot 0.42 mm | 1440 (1180) |
+| JVC AV-27D302 | 27" | slot 0.87 mm | 1440 (1183) |
+| RCA CT-100 | 15" | delta dots 0.62 mm | 1440 (1230) |
+| Panasonic CT-27SF35, RCA F27676BC, Philips TP2784 | 27" | slot 0.80 mm | 1440 (1286) |
+| Nanao MS-2930 (Naomi, Atomiswave) | 29" | slot 0.80 mm | 1440 (1286) |
+| Sony Trinitron KV-32XBR48 | 32" | aperture grille 0.90 mm | 1440 (1355) |
+| Sony Trinitron KV-27S22 / KV-27S25 | 27" | aperture grille 0.75 mm | 1440 (1372) |
+| Sony WEGA KV-27FS | 27" | aperture grille 0.70 mm | 1600 (1470) |
+| IBM 5153 (CGA) | 13" | delta dots 0.38 mm | 2160 (1676) |
+| Sony PVM-20M2U | 20" | aperture grille 0.40 mm | 2160 (1810) |
+| IBM 8513 (VGA) | 12" | delta dots 0.28 mm | 2160 (1926) |
+| Sony PVM-14M2U | 14" | aperture grille 0.25 mm | 2160 (1982) |
+| IBM 5154 (EGA) | 13" | delta dots 0.31 mm | 2160 (2054) |
+| Sony Multiscan 15sf | 15" | aperture grille 0.25 mm | 2160 (2130) |
+| Sony PVM-20M4U | 20" | aperture grille 0.31 mm | 4320 (2336) |
+| Sony BVM-20F1U / D20F1U | 20" | aperture grille 0.30 mm | 4320 (2413) |
+| NEC MultiSync 3D | 14" | delta dots 0.28 mm | 4320 (2460) |
+
+Everything else (scanlines, color, filters, glow) is the same at every resolution, and the magnifier shows any TV's
+grille at any resolution. How the grille is sized and rounded is in the [technical document](docs/technical.md).
 
 ## Accuracy: what is measured and what is assumed
 

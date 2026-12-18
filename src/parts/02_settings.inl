@@ -102,8 +102,10 @@ struct Cfg {
 //   9 RCA CT-100 (1954): demoduladores I y Q de la norma de 1953 (+I a 123°, +Q a 33° de la ráfaga) y matriz a R-Y, G-Y
 //     y B-Y: los ejes de la norma. Lo propio es el ancho de banda: I pasa hasta unos 1.5 MHz y Q por un pasabajos de
 //     0.5 MHz (Kirkwood y Torre, RCA Review, septiembre de 1954; antiqueradio.org). El filtro de Q va en updateChain.
+//  10 Sony CXA1870S (Trinitron de 13" y 20" del chasis BA-3, 1996), eje de EE. UU. (AXIS = 1): R-Y 112° × 0.80,
+//     G-Y 252° × 0.30 (valores típicos de su hoja de datos; mín.-máx. ±7° y 0.7-0.9). Casi el del CXA2025AS (× 0.83).
 // R = Y + m[0]U + m[1]V, G = Y + m[2]U + m[3]V, B = Y + m[4]U + m[5]V.
-enum { DEC_COUNT = 10 };
+enum { DEC_COUNT = 11 };
 static void demodMatrix(int dec, float m[8]) {
     const double d2r = 3.141592653589793 / 180, b = 2.032;
     auto ax = [&](double ang, double g, float& u, float& v) { u = (float)(g * b * cos(ang * d2r)); v = (float)(g * b * sin(ang * d2r)); };
@@ -116,6 +118,7 @@ static void demodMatrix(int dec, float m[8]) {
     case 5: ax(105, 0.90, m[0], m[1]); ax(-118, 0.30, m[2], m[3]); break;
     case 7: ax(105, 0.89, m[0], m[1]); ax(240, 0.34, m[2], m[3]); break;
     case 8: ax(97, 0.897, m[0], m[1]); ax(257.15, 0.296, m[2], m[3]); break;
+    case 10: ax(112, 0.80, m[0], m[1]); ax(252, 0.30, m[2], m[3]); break;
     case 6: ax(-2.5, 1.0, m[4], m[5]); ax(88, 0.56, m[0], m[1]);
             m[2] = (float)(-0.509 * m[0] - 0.194 * m[4]); m[3] = (float)(-0.509 * m[1] - 0.194 * m[5]); break;
     default: m[0] = 0; m[1] = 1.140f; m[2] = -0.395f; m[3] = -0.581f; break;
@@ -133,6 +136,7 @@ static void spotFor(int gun, float k, float& sH, float& sV) {
 // Cómo se vería: tele y distancia del sofá, y tu monitor y tu distancia (sección [vista] de ajustes.ini)
 struct View { int on = 0; float tvIn = 27.0f, sofaM = 2.3f, monIn = 0.0f, deskCm = 50.0f; };
 static View gView;
+static bool gF3Adv = false;   // F3 con todos los ajustes a la vista (compilación 139; de fábrica, la vista simple)
 // PS2 y GameCube con un juego en 16:9: imagen anamórfica en una tele 4:3 con modo 16:9 (Sony WEGA FV): el barrido
 // vertical se encoge a 3/4 y la imagen queda en franja, con las líneas más juntas
 static bool gWide16 = false;
@@ -148,7 +152,7 @@ enum { CFG_CGA = SYS_COUNT, CFG_COUNT };
 struct PcMonitor { const wchar_t* name; const wchar_t* shortName; int card; float wMm, hMm; int maxH; float bw; };
 // card: 0 VGA (31 kHz: los modos de 200 líneas se dibujan dos veces), 1 CGA por RGBI (15.7 kHz, 200 líneas), 2 CGA por compuesto,
 // 3 EGA (200 líneas a 15.7 kHz como la CGA; 350 líneas a 21.85 kHz; sin doble barrido)
-enum { PCM_NEC3D = 0, PCM_8513 = 1, PCM_CGACOMP = 2, PCM_5153 = 3, PCM_SONY15 = 4, PCM_5154 = 5, PCM_COUNT };
+enum { PCM_NEC3D = 0, PCM_8513 = 1, PCM_CGACOMP = 2, PCM_5153 = 3, PCM_SONY15 = 4, PCM_5154 = 5, PCM_SONY15H = 6, PCM_5153H = 7, PCM_COUNT };
 static const PcMonitor PC_MONS[PCM_COUNT] = {
     // 14", 0.28 mm, 15.5-38 kHz, 1024 × 768; 13" visibles (el tamaño de la publicidad de las MultiSync); 45 MHz
     { L"NEC MultiSync 3D (1990, 14\", el SVGA de 0.28 mm más común; por defecto)", L"NEC MultiSync 3D", 0, 264, 198, 1024, 45 },
@@ -165,8 +169,17 @@ static const PcMonitor PC_MONS[PCM_COUNT] = {
     // (IBM). "Ancho de banda" de IBM: 14.318 MHz en el modo 1 y 16.257 MHz en el 2 (se usa el del modo 2).
     // Área visible no publicada: se supone la del 5153 (12", 244 × 183 mm), mismo tamaño de tubo.
     { L"IBM 5154 (1984, 13\", el monitor EGA de IBM: 64 colores, 350 líneas a 21.8 kHz)", L"IBM 5154 (EGA)", 3, 244, 183, 640, 16.257f },
+    // Sony Multiscan 15sf hipotético (compilación 144): todos los valores del 15sf de arriba y solo la rejilla supuesta,
+    // ajustada a 3 píxeles por terna con la imagen de ahora (ver grilleParams). Como la tele hipotética: el paso en mm
+    // cambia con el tamaño de la imagen (SUPUESTO declarado)
+    { L"Sony Multiscan 15sf hipotético: el mismo monitor, con su rejilla ajustada a tu pantalla", L"Sony 15sf hipotético", 0, 285, 213, 1024, 60 },
+    // IBM 5153 hipotético (compilación 145): todos los valores del 5153 de arriba y solo la máscara supuesta: puntos de
+    // 2 × 2 píxeles de un solo color, rotando en la fila y con cada fila corrida medio punto (ver grilleParams). SUPUESTOS
+    // declarados: el tamaño (paso de puntos de unos 3.46 píxeles: 0.40 mm a 1600 líneas, el real es de 0.38) y el
+    // triángulo un 15 % más alto (filas cada 2 píxeles en vez de 1.73)
+    { L"IBM 5153 hipotético: el mismo monitor CGA, con sus puntos ajustados a tu pantalla", L"IBM 5153 hipotético", 1, 244, 183, 640, 16 },
 };
-static const int PCM_ORDER[PCM_COUNT] = { PCM_5153, PCM_CGACOMP, PCM_5154, PCM_8513, PCM_NEC3D, PCM_SONY15 };   // por época
+static const int PCM_ORDER[PCM_COUNT] = { PCM_5153, PCM_CGACOMP, PCM_5154, PCM_8513, PCM_NEC3D, PCM_SONY15, PCM_SONY15H, PCM_5153H };   // por época
 static int gPcMon = PCM_NEC3D;
 static int gPcMonGen = PCM_NEC3D;   // monitor general (el de los juegos de DOS que no tienen uno guardado)
 // Tarjeta SVGA que emula DOSBox (opción dosbox_pure_svga). "S3 sin búfer lineal" evita fallas de los juegos del
@@ -244,7 +257,10 @@ static Cfg cfg = gCfgSys[SYS_SNES];
 // combAd: peine adaptable, solo con fuente (compilación 128); 0 = peine fijo, la matemática sola
 struct TvModel { const wchar_t* name; int dec, color, comb, svm, gun; float peak, overscan, inches, bwC; int combAd; };
 static const TvModel TV_MODELS[] = {
-    { L"Ninguna en particular (el perfil de cada consola)", -1, 0, 0, 0, 0, 0, 0, 0, 0 },
+    // Tele hipotética (compilación 138; antes «Ninguna en particular»): los valores de cada consola y una rejilla de
+    // apertura cuyo paso se calcula para que la terna mida 3 píxeles exactos con la imagen de ahora (ver grilleParams).
+    // No es un modelo real: el paso cambia con el tamaño de la imagen (SUPUESTO declarado).
+    { L"Tele hipotética: el perfil de cada consola, con la rejilla ajustada a tu pantalla", -1, 0, 0, 0, 0, 0, 0, 0, 0 },
     // monitor de estudio: decodifica con la norma (es su función), filtro peine NTSC (manual de servicio),
     // blanco D65 de fábrica, apertura de 0 a +6 dB (0 de fábrica), 7 % de sobrebarrido, sin SVM; 600 líneas de TV.
     // Serie M2: tubo con fósforos P-22 (manual del PVM-20M2U), muy cerca de los primarios Rec. 709 de tu
@@ -303,6 +319,17 @@ static const TvModel TV_MODELS[] = {
     // tubeColorMatrix) y blanco del iluminante C. Sin dato: el punto del haz (el típico), el realce (apagado) y la SVM
     // (apagada). Máscara de puntos de 0.62 mm: SUPUESTO, las 195 000 ternas repartidas en la imagen (ver TV_MASKS).
     { L"RCA CT-100 (1954, 15\"): la primera tele a color en serie, demodulador I/Q, fósforos de 1953", 9, 5, 0, 0, 0, 0.0f, 0.06f, 14.375f, 1.5f },
+    // Sony Trinitron KV-13M20 (1996, 13"; compilación 136), la Trinitron chica de habitación: la que deja ver la rejilla a
+    // 1080. Chasis BA-3, jungla CXA1870S (crtdatabase), tubo A34JBU70X o A34JBU10X (compatibles). El CXA1870S trae trampa
+    // de croma (muesca) y no peine ni salida de modulación de velocidad (hoja de datos): sin peine y sin SVM. Supuestos:
+    // blanco y fósforos de consumo (color 3, como las otras Sony de consumo), punto del haz y realce típicos.
+    { L"Sony Trinitron KV-13M20 (1996, 13\"): CXA1870S, sin peine; rejilla visible a 1080", 10, 3, 0, 0, 0, 1.0f, 0.06f, 13.0f, 0.8f },
+    // Commodore 1084S hipotético (compilación 143; en la 140 a 142, tele hipotética de ranuras con el perfil de cada
+    // consola): todos los valores del 1084S de arriba (TDA4570 con los ejes de la norma, sin peine, tubo M34EAQ con
+    // blanco de 9300 K + 27 MPCD, 13"), y solo la máscara supuesta: ranuras de 3 píxeles por terna y 6 de alto, el
+    // doble de la terna (es lo que da el 1084S real a 1600 líneas: 0.42 mm → 3.39 px y 0.75 mm → 6.06 px). SUPUESTO
+    // declarado: el tamaño de la máscara cambia con la imagen.
+    { L"Commodore 1084S hipotético: el monitor con sus ranuras ajustadas a tu pantalla", 0, 3, 0, 0, 0, 1.0f, 0.06f, 13.0f, 0.8f },
 };
 static const int TV_MODEL_COUNT = (int)(sizeof(TV_MODELS) / sizeof(TV_MODELS[0]));
 // Máscara de cada tubo (versión 93): tipo (0 rejilla de apertura, franjas continuas; 1 ranuras) y paso horizontal de
@@ -310,20 +337,27 @@ static const int TV_MODEL_COUNT = (int)(sizeof(TV_MODELS) / sizeof(TV_MODELS[0])
 // BVM-20F1U 0.30 (manual de Sony). Supuestos (paso no publicado): KV-27S25/S22, tubo A68KZJ50X, 0.75 (Trinitron curva de
 // 27" posterior, KV-27S46: 0.75; PVM-2530 de 27": 0.73); WEGA KV-27FS, FD Trinitron M68LNH050X "más fina que las curvas":
 // 0.70; Panasonic M68LNK161X, RCA A68ADT27X01 y Philips A68AJB82X, ranuras: 0.80 (27" de ranuras: Hitachi 27CX01B 0.80,
-// tubo Samsung de la CT-27G6 0.87). "Ninguna en particular": la de la KV-27S22.
+// tubo Samsung de la CT-27G6 0.87). Tele hipotética: rejilla de apertura con el paso ajustado a 3 píxeles por terna
+// (grilleParams); el 0.75 de la tabla solo se usa antes del primer cuadro.
 // JVC AV-27D302: ranuras de 0.87 (tubo Samsung A68QDN891X). KV-32XBR48: tubo A80JYV50X; supuesto 0.90, el paso
 // publicado del A80JYV10X de la misma familia (PVM-3230: "AG pitch 0.9 mm"). Commodore 1084S: ranuras de 0.42.
 // RCA CT-100 (tipo 2, máscara de puntos en triángulo, la de los monitores de DOS): paso no publicado; SUPUESTO 0.62 mm,
 // el que dan 195 000 ternas en 292 × 219 mm (área por terna = 0.866 × paso²). La placa de fósforo puede ser algo más
 // grande que la imagen: el paso real sería algo menor.
+// KV-13M20: rejilla de 0.6 mm, la que publica crtdatabase para la KV-13TR28 con el mismo tubo A34JBU70X (una fuente).
 struct TvMask { int slot; float pitch; };
-static const TvMask TV_MASKS[] = { {0, 0.75f}, {0, 0.40f}, {0, 0.75f}, {1, 0.80f}, {1, 0.80f}, {1, 0.80f}, {0, 0.25f}, {0, 0.31f}, {0, 0.30f}, {0, 0.70f}, {0, 0.75f}, {1, 0.87f}, {0, 0.90f}, {1, 0.42f}, {1, 0.42f}, {2, 0.62f} };
+static const TvMask TV_MASKS[] = { {0, 0.75f}, {0, 0.40f}, {0, 0.75f}, {1, 0.80f}, {1, 0.80f}, {1, 0.80f}, {0, 0.25f}, {0, 0.31f}, {0, 0.30f}, {0, 0.70f}, {0, 0.75f}, {1, 0.87f}, {0, 0.90f}, {1, 0.42f}, {1, 0.42f}, {2, 0.62f}, {0, 0.60f}, {1, 0.80f} };
 static_assert(sizeof(TV_MASKS) / sizeof(TV_MASKS[0]) == sizeof(TV_MODELS) / sizeof(TV_MODELS[0]), "una máscara por tele");
-static const int TV_DEFAULT = 10;  // tele por defecto: Sony Trinitron KV-27S22 (la "Sony cabezona" de casa, sin peine)
+static const int TV_HYPO_SLOT = TV_MODEL_COUNT - 1;   // el Commodore 1084S hipotético, el último (la tele hipotética de rejilla es la 0)
+static bool tvHypo(int m) { return m == 0 || m == TV_HYPO_SLOT; }   // máscara ajustada a la pantalla
+static bool tvOwn(int m) { return m == 0; }                        // sin perfil de tele: los valores propios de cada consola
+static const int TV_DEFAULT = 0;   // tele por defecto (compilación 142): la tele hipotética de rejilla, la única que dibuja la
+                                    // rejilla en cualquier resolución (antes la 10, Sony Trinitron KV-27S22). Solo en instalaciones nuevas
 static int gTvModel = TV_DEFAULT;
 // salida HDR (experimental, sin probar en un monitor HDR real; compilación 111): apagada por defecto
 static bool gHdrOn = false; static float gHdrWhite = 200.0f, gHdrCap = 0.0f;   // blanco en nits; tope del pico en nits (0 = el que informa el monitor)
 static int gExpResIni = 3;   // resolución del video exportado (la usa la grabadora, versión 104)
+static bool gWires = true;       // hilos amortiguadores en la tele hipotética de rejilla (compilación 140)
 static bool gGrilleOn = true;   // rejilla de fósforo: un solo ajuste para todos los sistemas, encendida por defecto (versión 94)
 static bool gTvDefaultNew = false;
 static bool isTvSlot(int s) { return s != SYS_PC && s != CFG_CGA && !isArcadeSys(s); }
@@ -338,7 +372,7 @@ static void resetKeepChoices(Cfg& c, int slot) {
 }
 static float svmForInches(float in) { return in > 0 ? std::min(2.2f / (0.8f * in * 25.4f) * 52.6f, 0.30f) : 0.21f; }   // ver Cfg::svmUs
 static void applyTv(Cfg& c, int slot, int model) {
-    if (model <= 0 || model >= TV_MODEL_COUNT || !isTvSlot(slot)) return;
+    if (model < 0 || tvOwn(model) || model >= TV_MODEL_COUNT || !isTvSlot(slot)) return;
     const TvModel& t = TV_MODELS[model];
     c.dec = t.dec; c.color = t.color; c.comb = t.comb; c.svm = t.svm; c.gun = t.gun; c.spotK = 1.0f;
     c.peak = t.peak; c.overscan = t.overscan; c.setup = 0; c.bwC = t.bwC; c.svmUs = svmForInches(t.inches); c.combAd = t.combAd;   // negro de la consola = negro (ver defaultsFor)   // teles de EE. UU.: negro en 7.5 IRE
@@ -400,10 +434,10 @@ static void loadCfg() {
     bool pcMonOld = iniF(SYS_PC, L"monitores", 0) < 1;   // antes de la versión 43: 0 VGA nítido, 1 VGA doméstico, 2 CGA
     if (pcMonOld && gPcMon == 1) gPcMon = PCM_NEC3D;
     {   auto rd = [](const wchar_t* k, float d) { wchar_t b[32], dd[32]; swprintf(dd, 32, L"%g", d); GetPrivateProfileStringW(L"vista", k, dd, b, 32, iniPath().c_str()); return (float)_wtof(b); };
-        gView.on = rd(L"activo", 0) != 0; gView.tvIn = std::clamp(rd(L"tele_pulgadas", 27), 12.0f, 40.0f); gView.sofaM = std::clamp(rd(L"sofa_metros", 2.3f), 0.8f, 5.0f);
+        gF3Adv = rd(L"ajustes_avanzados", 0) != 0; gView.on = rd(L"activo", 0) != 0; gView.tvIn = std::clamp(rd(L"tele_pulgadas", 27), 12.0f, 40.0f); gView.sofaM = std::clamp(rd(L"sofa_metros", 2.3f), 0.8f, 5.0f);
         gView.monIn = rd(L"monitor_pulgadas", 0); gView.deskCm = std::clamp(rd(L"escritorio_cm", 50), 25.0f, 200.0f);
         gTvModel = std::clamp((int)rd(L"modelo_tele", (float)TV_DEFAULT), 0, TV_MODEL_COUNT - 1);
-        gGrilleOn = rd(L"rejilla", 1) != 0;
+        gGrilleOn = rd(L"rejilla", 1) != 0; gWires = rd(L"hilos", 1) != 0;
         gExpResIni = std::clamp((int)rd(L"video_resolucion", 3), 0, 3);
         gHdrOn = rd(L"hdr", 0) != 0; gHdrWhite = std::clamp(rd(L"hdr_blanco", 200), 80.0f, 480.0f); gHdrCap = std::clamp(rd(L"hdr_tope", 0), 0.0f, 10000.0f);
         gLang = rd(L"idioma", 1.0f) > 0.5f ? 1 : 0;   // 1 inglés (por defecto desde la versión 42), 0 español
@@ -411,7 +445,7 @@ static void loadCfg() {
         // versión 44: apagado por defecto. Igualar el desenfoque por línea agranda en tu ojo el desenfoque del sofá (la
         // imagen ocupa más ángulo) y se ve más borroso que la tele; queda como opción experimental
         if (rd(L"version", 0) < 4) gView.on = 0;
-        if (rd(L"version", 0) < 2) { gTvModel = TV_DEFAULT; gView.tvIn = TV_MODELS[TV_DEFAULT].inches; gTvDefaultNew = true; }
+        if (rd(L"version", 0) < 2) { gTvModel = TV_DEFAULT; gView.tvIn = tvOwn(TV_DEFAULT) ? 27.0f : TV_MODELS[TV_DEFAULT].inches; gTvDefaultNew = true; }
         // versión 38.6: la tele por defecto pasa a la KV-27S22 (sin peine) si seguía la KV-27S25 de la 38.4
         else if (rd(L"version", 0) < 3 && gTvModel == 2) { gTvModel = TV_DEFAULT; gTvDefaultNew = true; }
         if (rd(L"version", 0) < 1) { gView.on = 1; gView.tvIn = 27; gView.sofaM = 2.3f; gView.monIn = 16; gView.deskCm = 50; }   // Predator Helios 16 a 50 cm
@@ -441,7 +475,7 @@ static void loadCfg() {
         if (iniF(s, L"version", 0) < 19) c.svmUs = d.svmUs;   // compilación 125: valor del dato documentado (2.2 mm)
         // compilación 128: el peine adaptable pasa al perfil de cada tele, y la Panasonic CT-27SF35 lleva peine de 2 líneas
         if (iniF(s, L"version", 0) < 20) { c.combAd = 0;
-            if (gTvModel > 0 && gTvModel < TV_MODEL_COUNT && isTvSlot(s)) { c.combAd = TV_MODELS[gTvModel].combAd; if (s != SYS_MD) c.comb = TV_MODELS[gTvModel].comb; } }
+            if (!tvOwn(gTvModel) && gTvModel < TV_MODEL_COUNT && isTvSlot(s)) { c.combAd = TV_MODELS[gTvModel].combAd; if (s != SYS_MD) c.comb = TV_MODELS[gTvModel].comb; } }
         c.spotMin = std::clamp(iniF(s, L"punto_minimo", d.spotMin), 0.25f, 0.65f);
         c.dec = std::clamp((int)iniF(s, L"decodificador", (float)d.dec), 0, DEC_COUNT - 1);
         if (iniF(s, L"version", 0) < 11) c.dec = d.dec;   // versión 28: tele americana por defecto (la que había en América)
@@ -469,9 +503,9 @@ static void loadCfg() {
         if (iniF(s, L"version", 0) < 17 && s != SYS_PC && s != CFG_CGA) c.setup = 0;
         // versión 38.2: ancho de banda del color de una tele de consumo (0.8 MHz), si no se había tocado
         if (iniF(s, L"version", 0) < 16 && s != SYS_PC && s != CFG_CGA && fabsf(c.bwC - 1.3f) < 0.01f)
-            c.bwC = gTvModel > 0 ? TV_MODELS[gTvModel].bwC : d.bwC;
+            c.bwC = !tvOwn(gTvModel) ? TV_MODELS[gTvModel].bwC : d.bwC;
         // versión 38: con una tele elegida, SNES y NES usan el separador de esa tele (antes se forzaba muesca)
-        if (iniF(s, L"version", 0) < 15 && (s == SYS_SNES || s == SYS_NES) && gTvModel > 0) c.comb = TV_MODELS[gTvModel].comb;
+        if (iniF(s, L"version", 0) < 15 && (s == SYS_SNES || s == SYS_NES) && !tvOwn(gTvModel)) c.comb = TV_MODELS[gTvModel].comb;
         if (c.cable < 0 || c.cable > 3) c.cable = d.cable;
         if (s == SYS_PC) c.cable = 2;
         if (s == CFG_CGA) { c.cable = 3; c.comb = 0; }
@@ -486,7 +520,7 @@ static void saveCfg() {
     gCfgSys[slotOf(gSys)] = cfg;
     iniW(SYS_PC, L"monitor", (float)gPcMonGen); iniW(SYS_PC, L"monitores", 1); iniW(SYS_PC, L"svga", (float)gDosSvga);
     {   auto wr = [](const wchar_t* k, float v) { wchar_t b[32]; swprintf(b, 32, L"%g", v); iniPut(L"vista", k, b); };
-        wr(L"activo", (float)gView.on); wr(L"tele_pulgadas", gView.tvIn); wr(L"sofa_metros", gView.sofaM); wr(L"monitor_pulgadas", gView.monIn); wr(L"escritorio_cm", gView.deskCm); wr(L"modelo_tele", (float)gTvModel); wr(L"rejilla", gGrilleOn ? 1.0f : 0.0f); wr(L"video_resolucion", (float)gExpResIni); wr(L"hdr", gHdrOn ? 1.0f : 0.0f); wr(L"hdr_blanco", gHdrWhite); wr(L"hdr_tope", gHdrCap); wr(L"idioma", (float)gLang); wr(L"version", 4); }
+        wr(L"ajustes_avanzados", gF3Adv ? 1.0f : 0.0f); wr(L"activo", (float)gView.on); wr(L"tele_pulgadas", gView.tvIn); wr(L"sofa_metros", gView.sofaM); wr(L"monitor_pulgadas", gView.monIn); wr(L"escritorio_cm", gView.deskCm); wr(L"modelo_tele", (float)gTvModel); wr(L"rejilla", gGrilleOn ? 1.0f : 0.0f); wr(L"hilos", gWires ? 1.0f : 0.0f); wr(L"video_resolucion", (float)gExpResIni); wr(L"hdr", gHdrOn ? 1.0f : 0.0f); wr(L"hdr_blanco", gHdrWhite); wr(L"hdr_tope", gHdrCap); wr(L"idioma", (float)gLang); wr(L"version", 4); }
     {   wchar_t b[32]; swprintf(b, 32, L"%g", gDead); iniPut(L"mandos", L"zona_muerta", b);
         swprintf(b, 32, L"%d", gDosPad); iniPut(L"mandos", L"dos", b);
         for (int s = 0; s < SYS_COUNT; s++) { std::wstring k = std::wstring(L"cruceta_") + SECT[s]; swprintf(b, 32, L"%d", gStickDpad[s]); iniPut(L"mandos", k.c_str(), b); } }

@@ -11,7 +11,7 @@ cbuffer F : register(b1) {
     float4 sm0, sm1, sm2;                  // cámara lenta: (activa, tiempo, línea, parte activa) (inicio horiz., primera línea, campo, entrelazado) (rojo, verde, azul, ayuda)
     float4 sm3;                            // cámara lenta: (exposición en µs de tele, ganancia, libre, libre)
     float4 gr;                             // rejilla: (terna en píxeles, paso vertical de las ranuras en píxeles, puente / paso, normalización)
-    float4 gr2;                            // rejilla: (ganancia del píxel más cubierto, 1 = lupa, tamaño mínimo del punto, libre)
+    float4 gr2;                            // rejilla: (ganancia del píxel más cubierto, 1 = lupa, tamaño mínimo del punto, ancho de los hilos amortiguadores en px)
 };
 Texture2D<float4> beamT : register(t2);
 Texture2D<float4> rawT : register(t3);
@@ -171,7 +171,32 @@ float3 grilleMask(float3 c, float2 pos) {
     bool r = (rotQ > 0.5 && rotQ < 1.5) || rotQ > 2.5;     // la máscara sigue al tubo
     float tx = floor(r ? pos.y - rect.y : pos.x - rect.x), ty = floor(r ? pos.x - rect.x : pos.y - rect.y);
     float3 h; float v = 1;
-    if (grille > 2.5) {
+    if (grille > 3.5) {
+        // puntos hipotéticos (compilación 145; IBM 5153 hipotético): cuadros de gr.x de lado de un solo color, rotando
+        // rojo, azul y verde en la fila; cada fila corrida medio punto. Se mira el centro del píxel
+        float D = gr.x;
+        if (gr.y > 0.5) {
+            // con la lupa: puntos redondos de radio gr.z en el centro de cada cuadro, negro alrededor; 4 × 4 muestras por píxel
+            float r2 = gr.z * gr.z; h = 0;
+            for (int sy = 0; sy < 4; sy++) for (int sx = 0; sx < 4; sx++) {
+                float2 q = float2(tx, ty) + (float2(sx, sy) + 0.5) * 0.25;
+                float k0 = floor(q.y / D);
+                for (int dk = -1; dk <= 1; dk++) {
+                    float k = k0 + dk, odd = k - 2 * floor(k / 2), n0 = floor((q.x - odd * D * 0.5) / D);
+                    for (int dn = -1; dn <= 1; dn++) {
+                        float n = n0 + dn, c = n - odd; c = c - 3 * floor(c / 3);
+                        float2 e = q - float2((n + 0.5) * D + odd * D * 0.5, (k + 0.5) * D);
+                        if (dot(e, e) < r2) h += c < 0.5 ? float3(1, 0, 0) : c < 1.5 ? float3(0, 0, 1) : float3(0, 1, 0);
+                    }
+                }
+            }
+            h *= 1.0 / 16;
+        } else {
+            float k = floor((ty + 0.5) / D), odd = k - 2 * floor(k / 2);
+            float n = floor((tx + 0.5 - odd * D * 0.5) / D), c = n - odd; c = c - 3 * floor(c / 3);
+            h = c < 0.5 ? float3(1, 0, 0) : c < 1.5 ? float3(0, 0, 1) : float3(0, 1, 0);
+        }
+    } else if (grille > 2.5) {
         // Máscara de puntos (compilación 115; monitores de PC): puntos de fósforo en triángulo, en filas horizontales
         // separadas gr.y/2, cada punto a gr.x del siguiente en su fila y las filas impares corridas medio punto. El
         // color va rotando (rojo, azul, verde) de modo que los del mismo color forman triángulos de lado gr.y = paso
@@ -201,17 +226,24 @@ float3 grilleMask(float3 c, float2 pos) {
         v = 1 - cov1(y - floor(y / gr.y) * gr.y, 0, gr.z * gr.y, gr.y);
     }
     }
+    // hilos amortiguadores (compilación 140; tele hipotética de rejilla): dos hilos a gr.y del centro, de gr2.w píxeles;
+    // su sombra quita luz también en el blanco (no es luz concentrada: va fuera del desvanecimiento de la rejilla)
+    float wf = 1;
+    if (gr2.w > 0 && grille < 1.5) {
+        float yc = 0.5 * (r ? rect.z : rect.w), hw2 = 0.5 * gr2.w;
+        for (int k = -1; k <= 1; k += 2) { float y0 = yc + k * gr.y; wf -= max(0, min(ty + 1, y0 + hw2) - max(ty, y0 - hw2)); }
+    }
     // versión 100: en lo claro la rejilla pierde contraste en vez de recortar. m promedia 1 y su pico es gr2.x; con
     // profundidad d la luz es c·(1 − d + d·m): el promedio queda exacto y el pico toca justo el máximo del monitor.
     // Hasta 1/gr2.x la rejilla está entera; en el blanco puro desaparece (sin HDR no hay más luz que concentrar).
     // compilación 121: en la lupa la rejilla va siempre entera, como en una foto macro bien expuesta. La exposición baja
     // lo justo (fija, no depende de la imagen) para que el fósforo más encendido del blanco toque el máximo: el blanco se
     // ve como franjas puras separadas y lo oscuro guarda su proporción con el blanco. Con HDR la baja es menor o nula.
-    if (gr2.y > 0.5) return c * min(1, hdrHead() / gr2.x) * h * v / gr.w;
+    if (gr2.y > 0.5) return c * min(1, hdrHead() / gr2.x) * h * v / gr.w * wf;
     float mx = max(max(c.r, max(c.g, c.b)), 1e-6);
     // con HDR (experimental) hay luz por encima del blanco: la rejilla se concentra entera hasta ese pico (hdrHead)
     float d = saturate((hdrHead() / mx - 1) / max(gr2.x - 1, 1e-3));
-    return c * (1 - d + d * h * v / gr.w);
+    return c * (1 - d + d * h * v / gr.w) * wf;
 }
 float4 psMain(float4 pos : SV_Position) : SV_Target {
     float2 uv = (pos.xy - rect.xy) / rect.zw;

@@ -355,7 +355,7 @@ static void devCable(std::wstring& dev, std::wstring& cable) {
     else if (gSys == SYS_PC) dev = T(PC_MONS[gPcMon].shortName);
     else if (isArcadeSys(gSys)) dev = T(L"monitor de arcade");
     else {
-        if (gTvModel > 0) { dev = T(TV_MODELS[gTvModel].name); size_t k = dev.find_first_of(L"(:,"); if (k != std::wstring::npos) dev.resize(k); while (!dev.empty() && dev.back() == L' ') dev.pop_back(); }
+        if (!tvOwn(gTvModel)) { dev = T(TV_MODELS[gTvModel].name); size_t k = dev.find_first_of(L"(:,"); if (k != std::wstring::npos) dev.resize(k); while (!dev.empty() && dev.back() == L' ') dev.pop_back(); }
         else dev = T(L"perfil de la consola");
         cable = cfg.rf ? rfq[std::clamp(cfg.rfq, 0, 3)] : T(cab[std::min(cfg.cable, 2)]);
     }

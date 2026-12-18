@@ -127,7 +127,7 @@ static void command(int id) {
     case M_PADS: showPads(); break;
     case M_BEAM: toggleBeam(); break;
     case M_FULL: toggleFull(); break;
-    case M_STATS: gStats = !gStats; if (!gStats) setTitle(); break;
+    case M_STATS: gStats = !gStats; if (!gStats) { setTitle(); gStatsOv.clear(); gDrawDirty = true; } break;
     case M_HELP:
         mouseCapture(false);
         MessageBoxW(gWnd,
@@ -296,6 +296,9 @@ static bool hotkey(WPARAM vk) {
     if ((vk == VK_OEM_PERIOD || vk == VK_DECIMAL) && ctrl && (dosKeys ? alt : !alt)) { stepFrame(); return true; }
     if (vk == 'L' && ctrl && (dosKeys ? alt : !alt)) {
         gLupa = !gLupa; gDrawDirty = true;
+        // compilación 147: en DOS el ratón capturado por el juego no deja mover la lupa ni cambiar el aumento con la rueda;
+        // al encender la lupa se suelta (un clic lo vuelve a capturar cuando la lupa se apaga)
+        if (gLupa && gMouseCap) { mouseCapture(false); setTitle(); }
         static std::wstring m; m = gLupa ? T(L"lupa: mueve el ratón sobre la imagen; la rueda cambia el aumento (Ctrl+L la quita)") : T(L"lupa: apagada");
         gMsg = m; gMsgUntil = GetTickCount() + 3000; setTitle(m.c_str()); return true;
     }
@@ -381,9 +384,10 @@ static LRESULT CALLBACK wndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
     case WM_SYSCHAR: if (gSys == SYS_PC && gLoaded) return 0; break;
     case WM_SYSCOMMAND: if ((w & 0xFFF0) == SC_KEYMENU && gSys == SYS_PC && gLoaded) return 0; break;
-    case WM_LBUTTONDOWN: if (gSys == SYS_PC && gLoaded && !gMouseCap) { mouseCapture(true); setTitle(); return 0; } break;
+    case WM_LBUTTONDOWN: if (gSys == SYS_PC && gLoaded && !gMouseCap && !gLupa) { mouseCapture(true); setTitle(); return 0; } break;
     case WM_MOUSEWHEEL:
-        if (gLupa && !gMouseCap) {
+        if (gLupa) {
+            if (gMouseCap) { mouseCapture(false); setTitle(); }
             static const int zs[] = { 2, 3, 4, 6, 8, 12, 16 }; int i = 0; while (i < 6 && zs[i] < gLupaZ) i++;
             i = std::clamp(i + ((SHORT)HIWORD(w) > 0 ? 1 : -1), 0, 6); gLupaZ = zs[i];
             static std::wstring m; m = std::wstring(T(L"lupa: aumento ")) + std::to_wstring(gLupaZ) + L"×";
@@ -921,7 +925,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR, int show) {
                 wchar_t hz[40]; if (gBeamK) swprintf(hz, 40, T(L" · barrido ×%d"), gBeamK); else hz[0] = 0;
                 wchar_t ra[40]; if (gRunAhead) swprintf(ra, 40, T(L" − %d cuadro%ls adelantado%ls"), (int)gRunAhead, gRunAhead > 1 ? L"s" : L"", gRunAhead > 1 ? L"s" : L""); else ra[0] = 0;
                 swprintf(st, 200, T(L"%.1f cuadros/s · monitor %.1f Hz%ls · núcleo %.1f ms%ls · retraso del programa %.0f ms%ls · sonido %.0f ms · %ux%u"), emuFrames / el, presents / el, hz, (double)gCoreMs, gThreaded ? T(L" (hilo aparte)") : L"", gLatMs, ra, ringMs(), gDW, gDH);
-                setTitle(st);
+                setTitle(st); gStatsOv = st;
             }
             if (++logEvery % 10 == 0 && gLoaded)
                 { logf("juego %.2f c/s · presentaciones %.2f/s (monitor %.1f Hz, la más larga %.1f ms) · núcleo %.1f ms (máx %.1f)%s · tarjeta %.1f ms (máx %.1f) · sonido %.0f ms · cortes %ld · desbordes %ld · cuadros extra %ld · saltados %ld · sonido %s · imagen %ux%u · refrescos perdidos %d\n",

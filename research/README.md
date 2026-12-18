@@ -11,5 +11,5 @@ The Markdown files are the master copies; the PDFs are for reading and printing.
 
 ## Licence
 
-- Documents (text, tables and figures): Creative Commons Attribution 4.0 International (CC BY 4.0), <https://creativecommons.org/licenses/by/4.0/>. See `LICENSE-docs.md`.
+- Documents (text, tables and figures): Creative Commons Attribution 4.0 International (CC BY 4.0), <https://creativecommons.org/licenses/by/4.0/>.
 - Programs in `tools/`: MIT licence. See `tools/LICENSE`.

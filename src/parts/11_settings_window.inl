@@ -4,7 +4,7 @@ static void refitFull();   // en 13_main_window
 
 // ============================================================ ventana de ajustes
 static HWND gSet = nullptr;
-enum { ID_CABLE = 100, ID_TB = 200, ID_CRAWL = 300, ID_ASPECT = 301, ID_RESET = 302, ID_SYS = 303, ID_COMB = 304, ID_BEAM = 305, ID_SCALE = 306, ID_COLOR = 307, ID_ILACE = 308, ID_SVM = 309, ID_PRESET = 310, ID_GUN = 311, ID_EYE = 312, ID_DEC = 313, ID_ABL = 314, ID_SETUP = 315, ID_AHEAD = 316, ID_HALO = 317, ID_TVMODEL = 318, ID_SNES1 = 319, ID_PCMON = 320, ID_SVGA = 321, ID_GRILLE = 322, ID_KNOBRESET = 323, ID_KNOBSYS = 324, ID_HDR = 325, ID_TAIL = 326, ID_COMBAD = 327 };
+enum { ID_CABLE = 100, ID_TB = 200, ID_CRAWL = 300, ID_ASPECT = 301, ID_RESET = 302, ID_SYS = 303, ID_COMB = 304, ID_BEAM = 305, ID_SCALE = 306, ID_COLOR = 307, ID_ILACE = 308, ID_SVM = 309, ID_PRESET = 310, ID_GUN = 311, ID_EYE = 312, ID_DEC = 313, ID_ABL = 314, ID_SETUP = 315, ID_AHEAD = 316, ID_HALO = 317, ID_TVMODEL = 318, ID_SNES1 = 319, ID_PCMON = 320, ID_SVGA = 321, ID_GRILLE = 322, ID_KNOBRESET = 323, ID_KNOBSYS = 324, ID_HDR = 325, ID_TAIL = 326, ID_COMBAD = 327, ID_ADV = 328, ID_WIRES = 329 };
 struct Slider { const wchar_t* name; float* v; float lo, hi, step; const wchar_t* unit; HWND tb, lbl; };
 static Slider gSl[20] = {
     { L"Ancho de banda del brillo (en RGB, de cada canal)", &cfg.bwY, 2.0f, 10.0f, 0.1f, L"MHz" },
@@ -30,14 +30,76 @@ static Slider gSl[20] = {
 };
 static HWND gBeamChk = nullptr, gScale = nullptr, gColor = nullptr, gIlace = nullptr, gSvm = nullptr, gGun = nullptr, gEye = nullptr, gDec = nullptr, gAbl = nullptr, gSetup = nullptr, gAhead = nullptr, gHalo = nullptr, gTail = nullptr, gSnes1 = nullptr, gGrille = nullptr, gKnobReset = nullptr, gKnobSys = nullptr;
 static HWND gHdrChk = nullptr, gHdrLbl = nullptr;   // salida HDR (experimental, compilación 111)
-static HWND gTvSel = nullptr, gTvLbl = nullptr, gMonSel = nullptr, gSvgaSel = nullptr;
+static HWND gTvSel = nullptr, gTvLbl = nullptr, gMonSel = nullptr, gSvgaSel = nullptr, gTvGrid = nullptr;
+// Vista simple de F3 (compilación 139): solo lo que cambia la experiencia; lo demás, detrás de «Avanzado…». Cada tele
+// trae sus valores de fábrica igual que siempre: solo dejan de estar a la vista. La ventana se arma entera (vista
+// avanzada) y la simple esconde el resto y apila lo suyo en una columna.
+static HWND gWiresChk = nullptr;
+static HWND gMonLbl = nullptr, gCableLbl = nullptr, gAspectLbl = nullptr, gAheadLbl = nullptr, gResetBtn = nullptr, gAdvBtn = nullptr;
+struct F3Pos { HWND h; RECT r; };
+static std::vector<F3Pos> gF3Pos;   // posición de cada control en la vista avanzada
+static SIZE gF3AdvSize{}, gF3SimpleSize{};
+static void applyF3View() {
+    if (!gSet || gF3Pos.empty()) return;
+    for (auto& p : gF3Pos) {
+        INT_PTR sx = (INT_PTR)GetPropW(p.h, L"rp_sx"), sy = (INT_PTR)GetPropW(p.h, L"rp_sy");
+        bool inSimple = sx && sy;
+        if (gF3Adv) { SetWindowPos(p.h, nullptr, p.r.left, p.r.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); ShowWindow(p.h, SW_SHOW); }
+        else if (inSimple) { SetWindowPos(p.h, nullptr, (int)sx - 1, (int)sy - 1, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); ShowWindow(p.h, SW_SHOW); }
+        else ShowWindow(p.h, SW_HIDE);
+    }
+    SetWindowTextW(gAdvBtn, gF3Adv ? T(L"Vista simple") : T(L"Avanzado…"));
+    SIZE z = gF3Adv ? gF3AdvSize : gF3SimpleSize;
+    SetWindowPos(gSet, nullptr, 0, 0, z.cx, z.cy, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    InvalidateRect(gSet, nullptr, TRUE);
+}
 // ¿Cambió el usuario a mano algo que el perfil de tele había fijado en esta consola?
 static bool tvModified() {
-    if (gTvModel <= 0 || !isTvSlot(slotOf(gSys))) return false;
+    if (tvOwn(gTvModel) || !isTvSlot(slotOf(gSys))) return false;
     Cfg t = cfg; applyTv(t, slotOf(gSys), gTvModel);
     return t.dec != cfg.dec || t.color != cfg.color || t.comb != cfg.comb || t.svm != cfg.svm || t.gun != cfg.gun ||
            fabsf(t.spotK - cfg.spotK) > 1e-3f || fabsf(t.peak - cfg.peak) > 1e-3f || fabsf(t.overscan - cfg.overscan) > 1e-3f ||
            t.setup != cfg.setup || t.combAd != cfg.combAd || fabsf(t.bwC - cfg.bwC) > 0.01f || fabsf(t.svmUs - cfg.svmUs) > 0.005f || fabsf(gView.tvIn - TV_MODELS[gTvModel].inches) > 0.01f;
+}
+// La lista de teles de F3 dice, para la imagen que hay ahora en pantalla, cómo sale la rejilla de cada una, y la línea
+// de abajo da el detalle de la elegida (compilación 137). El alto sale del último cuadro; sin cuadro todavía, del monitor.
+static void refreshTvGrille() {
+    if (!gSet || !gTvSel || !IsWindow(gTvSel)) return;
+    if (SendMessageW(gTvSel, CB_GETDROPPEDSTATE, 0, 0)) return;   // con la lista abierta no se rehace
+    double H = gGrilleTubeH;
+    if (H < 100) { MONITORINFO mi{ sizeof(mi) }; if (GetMonitorInfoW(MonitorFromWindow(gWnd, MONITOR_DEFAULTTONEAREST), &mi)) H = mi.rcMonitor.bottom - mi.rcMonitor.top; }
+    int sel = (int)SendMessageW(gTvSel, CB_GETCURSEL, 0, 0);
+    SendMessageW(gTvSel, WM_SETREDRAW, FALSE, 0);
+    SendMessageW(gTvSel, CB_RESETCONTENT, 0, 0);
+    HDC dc = GetDC(gTvSel); HGDIOBJ old = SelectObject(dc, (HGDIOBJ)SendMessageW(gTvSel, WM_GETFONT, 0, 0)); int wMax = 0;
+    for (int i = 0; i < TV_MODEL_COUNT; i++) {
+        int s = tvGrilleState(i, H, nullptr, nullptr, nullptr);
+        wchar_t t[300]; swprintf(t, 300, L"%ls  ·  %ls", T(TV_MODELS[i].name),
+            s == 2 ? T(L"rejilla nítida") : s == 1 ? T(L"rejilla visible") : T(L"rejilla solo con lupa"));
+        SendMessageW(gTvSel, CB_ADDSTRING, 0, (LPARAM)t);
+        SIZE z; if (GetTextExtentPoint32W(dc, t, (int)wcslen(t), &z)) wMax = std::max(wMax, (int)z.cx);
+    }
+    SelectObject(dc, old); ReleaseDC(gTvSel, dc);
+    SendMessageW(gTvSel, CB_SETDROPPEDWIDTH, wMax + 24, 0);
+    SendMessageW(gTvSel, CB_SETCURSEL, sel >= 0 ? sel : gTvModel, 0);
+    SendMessageW(gTvSel, WM_SETREDRAW, TRUE, 0); InvalidateRect(gTvSel, nullptr, TRUE);
+    if (!gTvGrid) return;
+    double pf; int pd, minH, s = tvGrilleState(gTvModel, H, &pf, &pd, &minH);
+    wchar_t t[400];
+    if (gTvModel == 0)
+        swprintf(t, 400, T(L"Imagen de %.0f líneas: tele hipotética, rejilla de apertura de %.2f mm, ajustada a 3 píxeles por terna (un píxel por color). Cambia con el tamaño de la imagen."), H, pf);
+    else if (gTvModel == TV_HYPO_SLOT)
+        swprintf(t, 400, T(L"Imagen de %.0f líneas: Commodore 1084S hipotético, ranuras de %.2f mm, ajustadas a 3 píxeles por terna y 6 de alto. Cambia con el tamaño de la imagen."), H, pf);
+    else if (TV_MASKS[gTvModel].slot == 2)
+        swprintf(t, 400, s ? T(L"Imagen de %.0f líneas: máscara de puntos, filas a %.2f píxeles (dibujadas a %d): rejilla visible. Se dibuja desde %d líneas.")
+                           : T(L"Imagen de %.0f líneas: máscara de puntos, filas a %.2f píxeles (%d): no cabe, rejilla solo con la lupa. Se dibuja desde %d líneas."),
+                 H, pf, pd, minH);
+    else
+        swprintf(t, 400, s == 2 ? T(L"Imagen de %.0f líneas: %.2f píxeles por terna, dibujada a %d: píxeles enteros por color, rejilla nítida. Se dibuja desde %d líneas.")
+                       : s == 1 ? T(L"Imagen de %.0f líneas: %.2f píxeles por terna, dibujada a %d: rejilla visible, sin alinear con los píxeles. Se dibuja desde %d líneas.")
+                                : T(L"Imagen de %.0f líneas: %.2f píxeles por terna (%d): no cabe, rejilla solo con la lupa. Se dibuja desde %d líneas."),
+                 H, pf, pd, minH);
+    SetWindowTextW(gTvGrid, t);
 }
 static void updateTvLabel() {
     if (!gTvLbl) return;
@@ -89,6 +151,7 @@ static void syncSettings() {
     SendMessageW(gGun, CB_SETCURSEL, cfg.gun, 0);
     SendMessageW(gHalo, BM_SETCHECK, cfg.halo ? BST_CHECKED : BST_UNCHECKED, 0); EnableWindow(gHalo, tube);
     SendMessageW(gTail, BM_SETCHECK, cfg.tail ? BST_CHECKED : BST_UNCHECKED, 0); EnableWindow(gTail, tube); EnableWindow(gSl[19].tb, tube && cfg.tail);
+    SendMessageW(gWiresChk, BM_SETCHECK, gWires ? BST_CHECKED : BST_UNCHECKED, 0); EnableWindow(gWiresChk, gTvModel == 0 && gGrilleOn && !pc);
     SendMessageW(gGrille, BM_SETCHECK, gGrilleOn ? BST_CHECKED : BST_UNCHECKED, 0); EnableWindow(gGrille, tube && gSys != SYS_PC);
     SendMessageW(gSnes1, BM_SETCHECK, cfg.snes1 ? BST_CHECKED : BST_UNCHECKED, 0); EnableWindow(gSnes1, gSys == SYS_SNES);
     SendMessageW(gAhead, CB_SETCURSEL, cfg.ahead, 0); EnableWindow(gAhead, !pc && gSys != SYS_N64 && gSys != SYS_PS2 && gSys != SYS_GC && gSys != SYS_DC && gSys != SYS_NAO && gSys != SYS_VID);
@@ -218,6 +281,7 @@ static LRESULT CALLBACK setProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (LOWORD(w) == ID_TAIL) { cfg.tail = SendMessageW(gTail, BM_GETCHECK, 0, 0) == BST_CHECKED; saveCfg(); syncSettings(); }
         if (LOWORD(w) == ID_KNOBRESET) { gGameKnobs = false; saveKnobs(); gBri = cfg.bri; gCon = cfg.con; syncSettings(); }
         if (LOWORD(w) == ID_KNOBSYS) { cfg.bri = gBri; cfg.con = gCon; gGameKnobs = false; saveKnobs(); saveCfg(); syncSettings(); }
+        if (LOWORD(w) == ID_WIRES) { gWires = SendMessageW(gWiresChk, BM_GETCHECK, 0, 0) == BST_CHECKED; saveCfg(); gDrawDirty = true; }
         if (LOWORD(w) == ID_GRILLE) { gGrilleOn = SendMessageW(gGrille, BM_GETCHECK, 0, 0) == BST_CHECKED; saveCfg(); gDrawDirty = true; }
         if (LOWORD(w) == ID_SNES1) { cfg.snes1 = SendMessageW(gSnes1, BM_GETCHECK, 0, 0) == BST_CHECKED; saveCfg(); }
         if (LOWORD(w) == ID_AHEAD && HIWORD(w) == CBN_SELCHANGE) { cfg.ahead = (int)SendMessageW(gAhead, CB_GETCURSEL, 0, 0); gRaFail = false; saveCfg(); }
@@ -234,9 +298,10 @@ static LRESULT CALLBACK setProc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 applyTv(gCfgSys[k], k, gTvModel);
             }
             cfg = gCfgSys[slotOf(gSys)];
-            gView.tvIn = gTvModel > 0 ? TV_MODELS[gTvModel].inches : 27.0f;
-            syncSettings(); saveCfg();
+            gView.tvIn = !tvOwn(gTvModel) ? TV_MODELS[gTvModel].inches : 27.0f;
+            syncSettings(); saveCfg(); refreshTvGrille();
         }
+        if (LOWORD(w) == ID_ADV) { gF3Adv = !gF3Adv; applyF3View(); saveCfg(); }
         if (LOWORD(w) == ID_DEC && HIWORD(w) == CBN_SELCHANGE) { cfg.dec = (int)SendMessageW(gDec, CB_GETCURSEL, 0, 0); saveCfg(); }
         if (LOWORD(w) == ID_GUN && HIWORD(w) == CBN_SELCHANGE) { cfg.gun = (int)SendMessageW(gGun, CB_GETCURSEL, 0, 0); saveCfg(); }
         if (LOWORD(w) == ID_SVM) { cfg.svm = SendMessageW(gSvm, BM_GETCHECK, 0, 0) == BST_CHECKED; syncSettings(); }
@@ -276,15 +341,16 @@ static void showSettings() {
         gTvLbl = mk(L"STATIC", T(L"Tele (marca y modelo: ajusta todo lo que depende de la tele, en todas las consolas)"), 0, 14, y, 400, 18, 0); y += 20;
         gTvSel = mk(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP, 14, y, 396, 300, ID_TVMODEL);
         for (int i = 0; i < TV_MODEL_COUNT; i++) SendMessageW(gTvSel, CB_ADDSTRING, 0, (LPARAM)T(TV_MODELS[i].name));
-        y += 32;
-        mk(L"STATIC", T(L"Monitor de PC (juegos de DOS: punto, ancho de banda y tamaño de cada modelo)"), 0, 14, y, 400, 18, 0); y += 20;
+        y += 28;
+        gTvGrid = mk(L"STATIC", L"", 0, 14, y, 400, 34, 0); y += 40;
+        gMonLbl = mk(L"STATIC", T(L"Monitor de PC (juegos de DOS: punto, ancho de banda y tamaño de cada modelo)"), 0, 14, y, 400, 18, 0); y += 20;
         gMonSel = mk(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP, 14, y, 396, 300, ID_PCMON);
         for (int i = 0; i < PCM_COUNT; i++) SendMessageW(gMonSel, CB_ADDSTRING, 0, (LPARAM)T(PC_MONS[PCM_ORDER[i]].name));
         y += 30;
         gSvgaSel = mk(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP, 14, y, 396, 300, ID_SVGA);
         for (int i = 0; i < SVGA_COUNT; i++) SendMessageW(gSvgaSel, CB_ADDSTRING, 0, (LPARAM)T(SVGA_NAMES[i]));
         y += 36;
-        mk(L"STATIC", T(L"Cable"), 0, 14, y, 400, 18, 0); y += 20;
+        gCableLbl = mk(L"STATIC", T(L"Cable"), 0, 14, y, 400, 18, 0); y += 20;
         gCable = mk(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP, 14, y, 396, 200, ID_CABLE);
         y += 32;
 
@@ -315,7 +381,8 @@ static void showSettings() {
                         T(L"Sanyo LA76814 (teles económicas desde 1999): R-Y a 105° × 0.90"), T(L"Panasonic AN5308NK: casi de norma (R-Y a 88°)"),
                         T(L"Toshiba TB1253AN (JVC serie D, 2001): R-Y a 105° × 0.89"),
                         T(L"RCA ColorTrak de 1989, medida: R-Y a 97° × 0.90, G-Y a 257°"),
-                        T(L"Demodulador I/Q de 1953 (RCA CT-100): ejes de norma, I hasta 1.5 MHz y Q hasta 0.5 MHz") })
+                        T(L"Demodulador I/Q de 1953 (RCA CT-100): ejes de norma, I hasta 1.5 MHz y Q hasta 0.5 MHz"),
+                        T(L"Sony CXA1870S (Trinitron de 13\" y 20\", 1996): R-Y a 112° × 0.80") })
             SendMessageW(gDec, CB_ADDSTRING, 0, (LPARAM)t);
         y += 32;
         gSetup = mk(L"BUTTON", T(L"Tele americana con el negro en 7.5 IRE (las consolas sacaban 0: los grises muy oscuros se hunden)"), BS_AUTOCHECKBOX | WS_TABSTOP, 14, y, 400, 22, ID_SETUP); y += 28;
@@ -345,17 +412,18 @@ static void showSettings() {
         gTail = mk(L"BUTTON", T(L"Cola del fósforo (verde y azul: lo que se mueve deja una estela tenue sobre lo oscuro)"), BS_AUTOCHECKBOX | WS_TABSTOP, 14, y, 400, 22, ID_TAIL); y += 28;
         mkSlider(19);
         gGrille = mk(L"BUTTON", T(L"Rejilla de fósforo: la máscara de cada tubo (franjas en las Sony, ranuras en las demás; se apaga si no cabe)"), BS_AUTOCHECKBOX | WS_TABSTOP, 14, y, 400, 22, ID_GRILLE); y += 28;
+        gWiresChk = mk(L"BUTTON", T(L"Hilos amortiguadores (tele hipotética de rejilla): las dos líneas finas que sostienen la rejilla de un Trinitron"), BS_AUTOCHECKBOX | WS_TABSTOP, 14, y, 400, 22, ID_WIRES); y += 28;
         gSnes1 = mk(L"BUTTON", T(L"Super Nintendo de 1 chip (1CHIP, desde 1995): sin la estela del chip de video de la de 2 chips"), BS_AUTOCHECKBOX | WS_TABSTOP, 14, y, 400, 22, ID_SNES1); y += 28;
         gAbl = mk(L"BUTTON", T(L"Limitador de corriente (ABL): una pantalla casi toda clara se ve más apagada"), BS_AUTOCHECKBOX | WS_TABSTOP, 14, y, 400, 22, ID_ABL); y += 28;
         gCrawl = mk(L"BUTTON", T(L"Movimiento de puntos del color, cuadro a cuadro (como la tele)"), BS_AUTOCHECKBOX | WS_TABSTOP, 14, y, 400, 22, ID_CRAWL); y += 30;
-        mk(L"STATIC", T(L"Proporción"), 0, 14, y, 400, 18, 0); y += 20;
+        gAspectLbl = mk(L"STATIC", T(L"Proporción"), 0, 14, y, 400, 18, 0); y += 20;
         gAspect = mk(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP, 14, y, 396, 200, ID_ASPECT);
         y += 34;
         mk(L"STATIC", T(L"Resolución interna (PlayStation, Nintendo 64 y PlayStation 2)"), 0, 14, y, 400, 18, 0); y += 20;
         gScale = mk(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP, 14, y, 396, 200, ID_SCALE);
         for (auto t : { T(L"1× nativa (como era)"), T(L"2× (bordes 3D más suaves; cable y tele de siempre)"), T(L"4× (bordes 3D aún más suaves; cable y tele de siempre)") }) SendMessageW(gScale, CB_ADDSTRING, 0, (LPARAM)t);
         y += 38;
-        mk(L"STATIC", T(L"Adelanto de cuadros (quita el retraso propio del juego; cuesta más proceso)"), 0, 14, y, 400, 18, 0); y += 20;
+        gAheadLbl = mk(L"STATIC", T(L"Adelanto de cuadros (quita el retraso propio del juego; cuesta más proceso)"), 0, 14, y, 400, 18, 0); y += 20;
         gAhead = mk(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP, 14, y, 396, 200, ID_AHEAD);
         for (auto t : { T(L"Sin adelanto (como la consola)"), T(L"1 cuadro (la mayoría de los juegos de NES, Mega Drive y PS1)"), T(L"2 cuadros (muchos juegos de Super Nintendo)") })
             SendMessageW(gAhead, CB_ADDSTRING, 0, (LPARAM)t);
@@ -374,7 +442,9 @@ static void showSettings() {
         mkSlider(18);
         for (int i = 10; i < 14; i++) mkSlider(i);
         y += 4;
-        mk(L"BUTTON", T(L"Valores de fábrica (de esta consola, con la tele elegida)"), BS_PUSHBUTTON | WS_TABSTOP, 14, y, 396, 28, ID_RESET);
+        gResetBtn = mk(L"BUTTON", T(L"Valores de fábrica (de esta consola, con la tele elegida)"), BS_PUSHBUTTON | WS_TABSTOP, 14, y, 396, 28, ID_RESET);
+        y += 34;
+        gAdvBtn = mk(L"BUTTON", T(L"Vista simple"), BS_PUSHBUTTON | WS_TABSTOP, 14, y, 396, 28, ID_ADV);
         y += 28;
         // listas desplegadas tan anchas como su texto más largo (la elegida sigue cortada en el cuadro)
         for (HWND cb : { gTvSel, gMonSel, gSvgaSel, gCable, gComb, gColor, gGun, gDec, gAspect, gScale, gAhead }) {
@@ -393,7 +463,33 @@ static void showSettings() {
         int px = std::clamp((int)pw.left + 40, (int)wa.left, std::max((int)wa.left, (int)wa.right - ww));
         int py = std::clamp((int)pw.top + 40, (int)wa.top, std::max((int)wa.top, (int)wa.bottom - wh));
         SetWindowPos(gSet, nullptr, px, py, ww, wh, SWP_NOZORDER | SWP_NOACTIVATE);
+        // vista simple: guarda dónde quedó cada control y arma la columna corta
+        gF3Pos.clear(); gF3AdvSize = { ww, wh };
+        EnumChildWindows(gSet, [](HWND c, LPARAM) -> BOOL {
+            if (GetParent(c) != gSet) return TRUE;
+            RECT r; GetWindowRect(c, &r); MapWindowPoints(nullptr, gSet, (POINT*)&r, 2); gF3Pos.push_back({ c, r }); return TRUE; }, 0);
+        {   std::vector<HWND> keep = { gSysLbl, gTvLbl, gTvSel, gTvGrid, gMonLbl, gMonSel, gSvgaSel, gCableLbl, gCable, gAspectLbl, gAspect,
+                                       gSl[16].lbl, gSl[16].tb, gSl[17].lbl, gSl[17].tb, gKnobReset, gKnobSys, gEye, gBeamChk, gAheadLbl, gAhead, gResetBtn, gAdvBtn };
+            int colW = S(X(430)), yS = S(10), prevTop = -1, prevY = 0, prevBottom = S(10);
+            for (HWND c : keep) {
+                auto it = std::find_if(gF3Pos.begin(), gF3Pos.end(), [&](const F3Pos& p) { return p.h == c; });
+                if (it == gF3Pos.end()) continue;
+                RECT r = it->r; int left = r.left - (r.left / colW) * colW, hgt = r.bottom - r.top;
+                wchar_t cls[16]; GetClassNameW(c, cls, 16);
+                int yy;
+                if (r.top == prevTop) yy = prevY;   // misma fila que el anterior (los dos botones de las perillas)
+                else yy = prevBottom;
+                SetPropW(c, L"rp_sx", (HANDLE)(INT_PTR)(left + 1)); SetPropW(c, L"rp_sy", (HANDLE)(INT_PTR)(yy + 1));
+                prevTop = r.top; prevY = yy;
+                bool isLabel = !wcscmp(cls, L"Static") && hgt <= S(40) && c != gTvGrid && c != gSysLbl;
+                prevBottom = std::max(prevBottom, yy + hgt + (isLabel ? S(2) : S(8)));
+            }
+            RECT rs{ 0, 0, S(X(430 + 10)), prevBottom + S(6) };
+            AdjustWindowRectEx(&rs, WS_CAPTION | WS_SYSMENU, FALSE, WS_EX_TOOLWINDOW);
+            gF3SimpleSize = { rs.right - rs.left, rs.bottom - rs.top };
+        }
     }
+    applyF3View();
     syncSettings();
-    ShowWindow(gSet, SW_SHOW); SetForegroundWindow(gSet);
+    refreshTvGrille(); ShowWindow(gSet, SW_SHOW); SetForegroundWindow(gSet);
 }

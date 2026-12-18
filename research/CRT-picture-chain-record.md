@@ -200,20 +200,22 @@ For each console: the pixel clock, the number of subcarrier cycles per line, the
 | Super NES (SFC) | 1.5 fsc (3.0 fsc in 512-wide modes) | 1364 [master clocks](#gl-masterclock) / 6 = 227⅓ | 1/3 | alternates 0 and 1/3 (line 240 is 4 master clocks short every other frame) | Community | [W-NESDEV-NTSC], [W-SNESDEV-VER] | B |
 | Mega Drive / Genesis; Master System | 1.875 fsc (320-wide mode) or 1.5 fsc (256-wide mode and Master System) | 3420 master clocks / 15 = 228 exactly | 0 | 0 (fixed) | Community | [W-SEGARETRO-MD], [W-RADDAD-VDP] | B |
 | Sega 32X | as Mega Drive | 228 | 0 | 0 | Community | — | B |
-| PlayStation | 15 fsc ÷ mode divider (4 to 10); video clock 53.69 MHz = 15 fsc | 3413 / 15 = 227.533 | 0.533 | 263 × 0.533 per frame | Community (video clock 53.693175 MHz; 3413 clocks per line; 263 lines) | [W-PSXSPX] | B |
+| PlayStation | 15 fsc ÷ mode divider (4 to 10); video clock 53.69 MHz = 15 fsc | 3412.5 / 15 = 227.5 | 1/2 | 1/2 | Community, measured on hardware (video clock 53.693175 MHz; 3412.5 clocks per line; Mednafen 63.55456 µs per line = 227.497 cycles; 263 lines) | [W-PSXSPX], [W-MEDNAFEN-PSX], [R-BEANS] | B |
 | Nintendo 64 | 3.4 fsc (640) or 1.7 fsc (320); video clock 48.68 MHz = 13.6 fsc, one dot every 4 | 227.5 | 1/2 | 1/2 | Community (VI clock 14.31818 MHz × 17/5 = 48.68 MHz = 13.6 fsc; line = 227.5 × 13.6 = 3094 VI clocks) | [W-N64BREW-VI] | B |
-| PlayStation 2 | width × 54/2560 MHz; GS clock 54 MHz = 4 × 13.5 MHz | 3432 / 15.09 = 227.5 | 1/2 | 1/2 (0.75 in [480i](#gl-480i)) | Derived | [S-601] | B |
-| Sega Saturn | 2 fsc (352 mode) or 1.875 fsc (320 mode); doubled in 704 and 640; video clocks 28.636 MHz (8 fsc) and 26.847 MHz (7.5 fsc), one dot every 4 | 455 dots = 227.5 (352 mode); 427 dots = 227.733 (320 mode) | 1/2 (352); 0.733 (320) | 263 × s: 1/2 or 0.87 | Modes from Sega's manual; video clocks community; 427 dots per line from capture-device settings | [M-SATURN-VDP2], [M-SATURN-FAQ], [W-SEGARETRO-SATURN], [F-OSSC-SATURN] | B |
-| GameCube | 13.5 MHz sampling, 858 samples per line (3.77 fsc for 640 wide) | 227.5 | 1/2 | 1/2 (0.75 in 480i) | Standard | [S-601] | B |
+| PlayStation 2 | width × 54/2560 MHz; GS clock 54 MHz = 4 × 13.5 MHz | 3432 / 15.09 = 227.5 | 1/2 | 1/2 (also in [480i](#gl-480i)) | Derived | [S-601] | B |
+| Sega Saturn | 2 fsc (352 mode) or 2 × 61/65 = 1.877 fsc (320 mode); doubled in 704 and 640; video clocks 28.636 MHz (8 fsc) and 28.636 × 61/65 = 26.874 MHz, one dot every 4 | 455 dots (352 mode) or 427 dots (320 mode) = 227.5 | 1/2 | 1/2 | Modes from Sega's manual; 320-mode clock from the PLL ratio 1708/1820 (community); 427 dots per line from capture-device settings | [M-SATURN-VDP2], [M-SATURN-FAQ], [W-SEGARETRO-SATURN], [F-SPRITESMIND-SATURN], [F-OSSC-SATURN], [R-BEANS] | B |
+| GameCube | 13.5 MHz sampling, 858 samples per line (3.77 fsc for 640 wide) | 227.5 | 1/2 | 1/2 (also in 480i) | Standard | [S-601] | B |
 | Dreamcast (TV output) | assumed 13.5 MHz for 640 dots | 227.5 | 1/2 | 1/2 | Assumed | — | C |
 | Atari 2600 (TIA) | 1 dot = 1 colour clock (fsc) | 228 exactly | 0 | 0 (colour dots stand still) | Community | [W-TIA] | B |
-| PC Engine / TurboGrafx-16 (HuC6260) | 1.5, 2 or 3 fsc (5.37, 7.16, 10.74 MHz) | 1365 master clocks of 21.477 MHz = 227.5 | 1/2 | repeats every 262-line frame (if 263 lines, alternates by 1/2) | Community: MAME source and PCEdev wiki | [W-MAME-HUC6260], [W-PCEDEV-TIMING] | B |
+| PC Engine / TurboGrafx-16 (HuC6260) | 1.5, 2 or 3 fsc (5.37, 7.16, 10.74 MHz) | 1365 master clocks of 21.477 MHz = 227.5 | 1/2 | 1/2 per 263-line frame (control register bit 2 selects 262 or 263 lines; most games use 263) | Community: MAME source and PCEdev wiki | [W-MAME-HUC6260], [W-PCEDEV-TIMING], [R-BEANS] | B |
 | Commodore 64, NTSC VIC-II | 8.18 MHz = 16/7 fsc | 520 dots = 227.5 | 1/2 | 1/2 per 263-line frame | Community (6567: 65 cycles × 8 = 520 dots, 263 lines) | [W-MAME-VIC], [W-VIC-BAUER] | B |
 | IBM PC with [CGA](#gl-cga), composite output | 4 fsc (14.318 MHz half-dots) | 228 | 0 | 0; the monitor locks to the CGA burst | Community, measured model | [W-REENIGNE-CGA] | B |
 
 **Frame phase of the NES and Super NES.** "Frame phase" is the subcarrier phase at the start of a frame, relative to the frame before last, in cycles. NES: one colour cycle is 12 colour-generator clocks and one dot is 8. A full frame of 341 × 262 dots lasts 714 736 clocks, which is 4 clocks past a whole number of cycles; the frame with one skipped dot lasts 8 clocks less than a full frame, 714 728 clocks, which is 8 clocks past. Successive frames therefore advance 4 and 8 clocks (1/3 and 2/3 cycle) in turn, and the frame start alternates between two phases 8 clocks (2/3 cycle) apart: the "0 and 2/3" in the table. This is the same sequence nesdev describes as alternating 8- and 4-clock shifts. Super NES: one cycle is 6 master clocks; a frame of 262 lines of 1364 clocks is 357 368 clocks, 2 past a whole number of cycles; with the 4-clock short line it is 357 364, 4 past. The frame start alternates between phases 1/3 cycle apart (Appendix A.14). Both apply to a non-interlaced 262-line picture; the NES skips the dot only while rendering is enabled.
 
-*PC Engine*: MAME's HuC6260 driver states that a full line lasts 1365 master cycles at 21.47727 MHz, with horizontal sync low for 237 of them and vertical sync low for 4095 (3 lines) [W-MAME-HUC6260]; the PCEdev wiki gives the master clock as six times the colour subcarrier and the pixel clocks as master/2, /3 and /4 [W-PCEDEV-TIMING]. 1365/6 = 227.5 cycles per line. The number of lines per frame is not stated in either source. *Saturn*: Sega's VDP2 manual lists the 320- and 352-dot modes ("normal graphic A and B") for NTSC and PAL [M-SATURN-VDP2]. Sega's own developer FAQ says that rainbow colours on meshes in the 320-dot mode come from interference between the dot period and the NTSC frequency, and advises the 352-dot mode [M-SATURN-FAQ], which is what s = 0.733 against s = 1/2 predicts. Owners of a line-sampling capture device found the Saturn's lines to be 427 samples long in the 320 mode and 455 in the 352 mode [F-OSSC-SATURN].
+**Phase in 480i.** In an interlaced picture the horizontal syncs never stop and the half line belongs to the vertical interval, so every active line starts a whole number of lines after the first and its phase is a multiple of s. The second field's lines start 263 lines after the first field's, and a two-field colour frame of 525 lines advances 525 × s. For 227.5 cycles per line this gives frames that start at 0 and 1/2 cycle in turn, the four-field sequence of broadcast NTSC (frame A at 0°, frame B at 180°) [W-POYNTON-4FIELD]; field starts at lines 0, 263, 525 and 788 have phases 0, 1/2, 1/2 and 0 [R-BEANS]. For the Super NES in 480i (227⅓ cycles), the odd field's lines are 263 × 1/3 = 2/3 cycle from the even field's. Up to 1.0.0-beta.4 this record gave 0.75 per frame for 480i, which assumed a quarter-cycle offset that a line-locked sync cannot produce.
+
+*PC Engine*: MAME's HuC6260 driver states that a full line lasts 1365 master cycles at 21.47727 MHz, with horizontal sync low for 237 of them and vertical sync low for 4095 (3 lines) [W-MAME-HUC6260]; the PCEdev wiki gives the master clock as six times the colour subcarrier and the pixel clocks as master/2, /3 and /4 [W-PCEDEV-TIMING]. 1365/6 = 227.5 cycles per line. The number of lines per frame is not stated in either source; MAME starts at 263 lines (its line count from the control register's bit 2 is commented out), and bit 2 selects 262 or 263 [R-BEANS]. *Saturn*: Sega's VDP2 manual lists the 320- and 352-dot modes ("normal graphic A and B") for NTSC and PAL [M-SATURN-VDP2]. Sega's own developer FAQ says that rainbow colours on meshes in the 320-dot mode come from interference between the dot period and the NTSC frequency, and advises the 352-dot mode [M-SATURN-FAQ]. Both modes have s = 1/2; the difference is the dot clock: at exactly 2 fsc a one-dot mesh repeats once per subcarrier cycle and gives a fixed colour, at 1.877 fsc it drifts through the subcarrier and gives rainbows. The 320-mode clock is the 352-mode clock times 61/65 (a 1708/1820 PLL ratio), 26.874 MHz; up to 1.0.0-beta.4 this record used 26.847 MHz (7.5 fsc) and s = 0.733 [F-SPRITESMIND-SATURN], [R-BEANS]. Owners of a line-sampling capture device found the Saturn's lines to be 427 samples long in the 320 mode and 455 in the 352 mode [F-OSSC-SATURN].
 
 Consequences, explained in section 6: s = 0 (Mega Drive, CGA, 2600) gives colour dots that stand still and cannot be separated by a comb; s = 1/2 (N64, PS2, GameCube, Saturn 352) gives dots that a comb removes completely; s = 1/3 (NES, SNES) is in between.
 
@@ -276,13 +278,14 @@ The typical amplitudes are in the standard's ratio (0.632 : 0.589 : 0.447). The 
 
 - The datasheet does **not** give the pin's internal source resistance. The 1.5 kΩ it lists belongs to the SYNC IN pin (pin 10, page 3). Earlier notes wrongly attributed it to YTRAP.
 - With an assumed 1.5 kΩ source (Assumed, confidence D), H(f) = jX / (R + jX) with X = 2πfL − 1/(2πfC) gives: −0.3 dB at 1 MHz, −2.0 at 2, −8.4 at 3, −28 at 3.58, −5.1 at 5 MHz; resonance 3.65 MHz (Appendix A.3).
-- Whether Sega and Sony fitted the recommended values is not known: the board schematics found were unreadable. Later PlayStation boards used the CXA2075, whose internal trap response is not published.
+- Saturn: whether Sega fitted the recommended values is not known (assumed).
+- PlayStation: the PU-18 board (SCPH-5500/5501/5503) fits L507 = 33 µH (parts list of its service manual [M-PS1-PU18]) and C523 = 62 pF (read by beans in the same manual; not legible in the scan consulted) [R-BEANS]: resonance 3.52 MHz, −2.9 dB at 1.41 MHz, −6.0 at 2, −16.3 at 3, −35.5 at 3.58 MHz with the same assumed 1.5 kΩ (Appendix A.3). Later boards change chip: PU-22 and PU-23 (SCPH-7500/9000) use a ROHM BH7240AKV-E2 with L507 = 56 µH and C523 = 33 pF (47 µH, and 27 pF on some units, for the SCPH-9002 models) [M-PS1-SCPH9000]; the last PU-23 and the PSone use a CXA2106R. Up to 1.0.0-beta.4 this record assumed the datasheet values for the PlayStation too.
 
 **Other consoles' encoders:**
 
 | Console | Encoder | Luma trap | Kind | Conf. |
 | --- | --- | --- | --- | --- |
-| Mega Drive model 1 | Sony CXA1145 | parallel LC on the board, about 100 µH and 18 pF, fitted to a capture of a real console | Measured fit (capture not identified) | C |
+| Mega Drive model 1 | Sony CXA1145 (Y response 5.0 MHz [D-CXA1145]) | parallel LC on the board, about 100 µH and 18 pF, plus a 180 pF shunt capacitor after R47 = 1.2 kΩ ∥ R55 = 1 kΩ ([first-order](#gl-firstorder) low-pass, fc = 1.62 MHz; values from the Mega Drive II service manual for the NTSC-S CXA1145 board [M-MD2-SERVICE], assumed the same on model 1). The trap's resistance is refitted to 4718 Ω so the total keeps the −19 dB at 3.36 MHz of a capture of a real console; total −3 dB at 1.52 MHz (beans: 1.42) [R-BEANS] | Measured fit (capture not identified) and service manual | C |
 | Mega Drive model 2 | CXA1145, CXA1645, KA2195 or MB3514 depending on revision | depends on the board | — | C |
 | Nintendo 64 (NUS-CPU-01 to -04) | Rohm BA7242F | the chip has no trap pin | Datasheet (transcribed) | B |
 | Super NES | Nintendo S-ENC (BA6592F) | not documented; photographs show no trap softening | Observed | C |
@@ -290,16 +293,17 @@ The typical amplitudes are in the standard's ratio (0.632 : 0.589 : 0.447). The 
 
 ### 3.4 Super NES board variants: edge speed
 
-On the SHVC-CPU-01 ("2-chip") board there are no filter capacitors between the video chip (S-PPU2) and the encoder, only two follower transistors per colour; the slow part is the chip's own output.
+On the SHVC-CPU-01 ("2-chip") board there are no filter capacitors between the video chip (S-PPU2) and the encoder, only two follower transistors per colour; the slow part is the chip's own output. Chris Covell's oscilloscope captures show that the speed depends on the level reached, not on the direction: black to white about 113 ns, white to black 90 ns, grey to black or white 87–120 ns, but black to grey 335–382 ns and white to grey 277–337 ns (10–90 %, read from the captures by beans) [W-COVELL-SNESBLUR], [R-BEANS].
 
 | Quantity | Value | Kind | Source | Conf. |
 | --- | --- | --- | --- | --- |
-| 10–90 % rise time, 2-chip board | about 100 ns | Measured (one oscilloscope measurement of one unmodified console; measuring point not stated) | [F-SHMUPS-2CHIP], [W-RETRORGB-SNES] | C |
-| 10–90 % fall time, 2-chip board | about 250 ns | same | same | C |
+| 10–90 % time to black, white or a primary, 2-chip board | about 100 ns | Measured (oscilloscope captures of one console) | [W-COVELL-SNESBLUR], [R-BEANS] | C |
+| 10–90 % time to medium grey, 2-chip board | about 330 ns | same | same | C |
+| Earlier single measurement (rise / fall, used up to 1.0.0-beta.4) | about 100 / 250 ns | Measured (one console; measuring point not stated) | [F-SHMUPS-2CHIP], [W-RETRORGB-SNES] | C |
 | Edge time, single-chip (1CHIP) boards | about 20 ns | same | same | C |
 | Pixel duration | 186 ns | Derived from the pixel clock | — | A |
 
-A [first-order](#gl-firstorder) response with time constant τ = t(10–90 %) / 2.197 gives τ = 45.5 ns rising and 113.8 ns falling; after a white pixel, 19.5 % of it remains in the next pixel on a falling edge (Appendix A.4). This asymmetric smear is the commonly reported "blurrier" look of 2-chip consoles.
+The model is a first-order response whose 10–90 % time is set by the target level c (0 to 1): t = 100 + 230 · 4c(1 − c) ns, so τ = t / 2.197 is 45.5 ns toward black, white or a primary and 150.2 ns toward medium grey; one pixel later 1.7 % or 29 % of the step remains (Appendix A.4). The 4c(1 − c) shape between the two measured ends is assumed. This level-dependent smear is the commonly reported "blurrier" look of 2-chip consoles.
 
 ### 3.5 Other systems
 
@@ -393,9 +397,7 @@ Its gain is real: no phase rotation.
 
 | Console | s | Chroma left in luma, 2-line | 3-line |
 | --- | --- | --- | --- |
-| N64, PS2, GameCube, Saturn (352), PC Engine, C64 | 1/2 | 0 % | 0 % |
-| PlayStation | 0.533 | 10 % | 1 % |
-| Saturn (320) | 0.733 | 67 % | 45 % |
+| N64, PS2, GameCube, PlayStation, Saturn, PC Engine, C64 | 1/2 | 0 % | 0 % |
 | NES, Super NES | 1/3 | 50 % | 25 % |
 | Mega Drive, CGA, Atari 2600 | 0 | 100 % (the comb would also cancel the colour itself) | 100 % |
 
@@ -986,7 +988,7 @@ Every value in this document that rests on an assumption, an estimate, or a sing
 | Fast decay of rare-earth P22 | red 850 µs, green 35 µs, blue 0.2 µs to 10 % | to 10 % or to 1/e not always stated | Secondary tables | C | 9.4 |
 | Afterglow beyond 16 ms | power law through the 8 and 16 ms points | could fall faster or slower by a factor of several | Extrapolation | D | 9.5 |
 | NES chroma ACC factor | 0.712 | depends on how the set scaled the NES's square-wave burst | Derived from an assumption | C | 3.2 |
-| Super NES 2-chip edges | 100 / 250 ns | one console measured | Measurement, one unit | C | 3.4 |
+| Super NES 2-chip edges | 100 ns to the extremes, 330 ns to grey; 4c(1 − c) in between | one console measured; the shape in between is assumed | Measurement, one unit | C | 3.4 |
 | Mask pitches of consumer tubes | values of similar tubes | ±20 % | Assumed | D | 8.1 |
 | Slot-mask vertical pitch and bridge | 0.75 mm; 0.2 of pitch | 0.6–1.0 mm (NEC patent) | Patent ranges | C | 9.3 |
 
@@ -1073,6 +1075,11 @@ Copies: patents and US government reports are public documents and can be kept a
 - **[M-IBM]** IBM technical references for the 5153, 5154 and 8513 displays. Transcribed; URLs not recorded.
 - **[M-WG-K7000]** Wells-Gardner K7000 monitor manual. Transcribed; URL not recorded.
 
+- **[D-CXA1145]** Sony, *CXA1145P/M RGB Encoder* datasheet: Y frequency response 5.0 MHz. Read 2026-12. <https://consolemods.org/wiki/images/3/3d/CXA1145.pdf>
+- **[M-MD2-SERVICE]** Sega, *Service Manual Genesis II / Mega Drive II*, No. 001, June 1993, parts list: C32 180 pF 50 V CH, R47 1.2 kΩ and R55 1 kΩ for the NTSC-S board with the CXA1145M. Read 2026-12. <https://consolemods.org/wiki/images/b/b5/Sega_Genesis_Model_2_VA0_Service_Manual.pdf>
+- **[M-PS1-PU18]** Sony, PlayStation SCPH-5500/5501/5502/5503 service manual (PU-18 board): L507 33 µH. Read 2026-12 (OCR text; C523 not legible). <https://archive.org/details/scph-5500-5501-5502-5503_202109>
+- **[M-PS1-SCPH9000]** Sony, *SCPH-9000 Series Service Manual*, 3rd edition, 1999: L507 56 µH (47 µH for SCPH-9002), C523 33 pF (27 pF listed for one SCPH-9002A entry), IC502 BH7240AKV-E2 on the schematic and CXA2106R-T4 in the parts list. Read 2026-12. <https://psx.arthus.net/docs/service_manuals/service_manual_scph_9000_3rd_ed.pdf>
+
 ### 14.4 Reports and books
 
 - **[B-ELZE2010]** T. Elze, *Achieving precise display timing in visual neuroscience experiments*, Journal of Neuroscience Methods 191, 171–179 (2010), doi:10.1016/j.jneumeth.2010.06.018. P22 decay: 1.5–6 ms to 10 % (quoting Sherr 1993); red of an Iiyama HM204DT to zero within 2 ms. Read 2026-12. <https://sites.socsci.uci.edu/~wpsych/205b/Wk6Files/Elze2010-Monitors.pdf>
@@ -1094,6 +1101,11 @@ Copies: patents and US government reports are public documents and can be kept a
 
 ### 14.5 Community and web sources
 
+- **[R-BEANS]** beans (aduffey, author of the crt-beans shader), review of this record and of Retro Perceptual 1.0.0-beta.4, December 2026: PlayStation and Saturn line lengths, 480i phase, PC Engine 263 lines, Commodore 64 wide-mode clock, Mega Drive 1 shunt capacitor, PlayStation PU-18 trap values, Super NES level-dependent edges. Each point was checked against the sources cited with it. <https://gist.github.com/aduffey/2d25e76643ce1889e96c5965f8a15c88>
+- **[W-MEDNAFEN-PSX]** Mednafen source, `src/psx/gpu.cpp`, header comment: about 63.55456 µs per NTSC line on average. Read 2026-12. <https://grok.dragonflybsd.org/source/xref/dports/emulators/mednafen/mednafen/src/psx/gpu.cpp?a=true>
+- **[F-SPRITESMIND-SATURN]** SpritesMind forum, Saturn video clocks: 320-mode dot clock from the 352-mode clock through a 1708/1820 ratio. Read 2026-12. <https://gendev.spritesmind.net/forum/viewtopic.php?p=33449>
+- **[W-COVELL-SNESBLUR]** Chris Covell, *SNES blur* (oscilloscope captures of 2-chip Super NES RGB edges). Read 2026-12. <https://www.chrismcovell.com/gotRGB/snesblur.html>
+- **[W-POYNTON-4FIELD]** C. Poynton, *Four-field NTSC sequence*: frame A starts at 0° of subcarrier and frame B at 180°. Read 2026-12. <https://poynton.ca/notes/video/Four-field_NTSC_sequence/index.html>
 - **[F-PANTS-COLORIMETER]** PlainOldPants, libretro forum thread *PlainOldPants's Shader Presets*, posts 91 (2024-12-21), 94, 96 and 97 (2025): colorimeter measurements of an RCA ColorTrak E13169GM (1989), a Panasonic CT-36D30B (2000) and a Toshiba CF2005 (1985). Read 2026-12. <https://forums.libretro.com/t/plainoldpantss-shader-presets/45498/91>
 - **[W-WATSON-VIS]** A. B. Watson, NASA Ames Research Center, *The windows of visibility* (2009): spatial visibility from about 0.1 to 60 cycles per degree. Read 2026-12. <https://human-factors.arc.nasa.gov/techareas/tech_faq/watson_visibility.php>
 - **[W-WEBVISION-ACUITY]** M. Kalloniatis and C. Luu, *Visual acuity*, in Webvision (University of Utah): Snellen notation, letter strokes of 1 minute of arc. Read 2026-12. <https://webvision.med.utah.edu/?p=156>
@@ -1127,13 +1139,13 @@ Copies: patents and US government reports are public documents and can be kept a
 
 Every derived number in this document, with its inputs and arithmetic. Appendix D.1 lists a short program that recomputes them all; its output is reproduced in A.20.
 
-**A.1 Per-line phase advance.** s = cycles per line − floor(cycles per line). NES and Super NES: 1364/6 = 227.333 → s = 1/3. Mega Drive: 3420/15 = 228 → 0. PlayStation: 3413/15 = 227.533 → 0.533. 227.5 → 1/2. Saturn 320 mode: 427 dots at 1.875 fsc = 427/1.875 = 227.733 → 0.733.
+**A.1 Per-line phase advance.** s = cycles per line − floor(cycles per line). NES and Super NES: 1364/6 = 227.333 → s = 1/3. Mega Drive: 3420/15 = 228 → 0. PlayStation: 3412.5/15 = 227.5 → 1/2. Saturn 320 mode: 427 dots at 2 × 61/65 fsc = 227.5 → 1/2. Other 227.5 → 1/2.
 
 **A.2 NES automatic colour control.** Burst square wave from 0.148 to 0.524 V = 0.376 V peak to peak. A square wave's fundamental has 4/π times its amplitude: 0.479 V. In black-to-white units (0.312 to 1.100 V, a span of 0.788 V): 0.608. A standard burst is 40 IRE on a 92.5 IRE black-to-white span (7.5 to 100): 0.432. Gain = 0.432 / 0.608 = 0.712. Normalised levels are (mV − 312) / 788.
 
-**A.3 CXA1645 trap.** X = 2πfL − 1/(2πfC), H = jX/(R + jX), with L = 68 µH, C = 28 pF and an assumed R = 1.5 kΩ. Resonance 1/(2π√(LC)) = 3.647 MHz. Attenuation −0.3, −2.0, −8.4, −28.2, −5.1 dB at 1, 2, 3, 3.58, 5 MHz.
+**A.3 CXA1645 trap.** X = 2πfL − 1/(2πfC), H = jX/(R + jX), with an assumed R = 1.5 kΩ. Datasheet values (Saturn), L = 68 µH, C = 28 pF: resonance 1/(2π√(LC)) = 3.647 MHz; attenuation −0.3, −2.0, −8.4, −28.2, −5.1 dB at 1, 2, 3, 3.58, 5 MHz. PlayStation PU-18, L = 33 µH, C = 62 pF: resonance 3.519 MHz; −1.5, −2.9, −6.0, −16.3, −35.5, −9.6 dB at 1, 1.41, 2, 3, 3.58, 5 MHz. Mega Drive 1 shunt: R = 1.2 kΩ ∥ 1 kΩ = 545 Ω with 180 pF, fc = 1/(2πRC) = 1.62 MHz.
 
-**A.4 Super NES edges.** For a first-order response the 10–90 % time is τ ln 9 = 2.197 τ. 100 ns → τ = 45.5 ns; 250 ns → 113.8 ns. Remaining after one pixel (186 ns): exp(−186/45.5) = 1.7 % rising; exp(−186/113.8) = 19.5 % falling.
+**A.4 Super NES edges.** For a first-order response the 10–90 % time is τ ln 9 = 2.197 τ. Toward black or white, 100 ns → τ = 45.5 ns; toward medium grey, 330 ns → τ = 150.2 ns. Remaining after one pixel (186 ns): exp(−186/45.5) = 1.7 %; exp(−186/150.2) = 29.0 %.
 
 **A.5 Combs, filters and noise.** 2-line residue |cos πs|; 3-line residue (1 + cos 2πs)/2. Two-pole RC: τ = 0.6436/(2π fc) → 128.0 ns (0.8 MHz), 78.8 ns (1.3 MHz), 24.4 ns (4.2 MHz). Snow: σ = 10^(−S/N/20) → 0.0089, 0.0282, 0.0562, 0.0891 for 41, 31, 25, 21 dB.
 
@@ -1168,13 +1180,14 @@ Every derived number in this document, with its inputs and arithmetic. Appendix 
 **A.20 Output of the program in Appendix D.1**
 
 ```text
+
 A.1  Subcarrier advance per line s = fractional part of cycles per line
 -----------------------------------------------------------------------
 NES / Super NES (1364/6)              227.3333 cycles  s = 0.3333
 Mega Drive (3420/15)                  228.0000 cycles  s = 0.0000
-PlayStation (3413/15)                 227.5333 cycles  s = 0.5333
+PlayStation (3412.5/15)               227.5000 cycles  s = 0.5000
 N64, PS2, GameCube, PCE, C64          227.5000 cycles  s = 0.5000
-Saturn 320 mode (427 dots / 1.875)    227.7333 cycles  s = 0.7333
+Saturn 320 mode (427 / (2 x 61/65))   227.5000 cycles  s = 0.5000
 
 A.2  NES chroma gain from automatic colour control
 --------------------------------------------------
@@ -1194,25 +1207,34 @@ NES levels normalised (mV - 312) / 788:
     880 mV -> +0.721
     712 mV -> +0.508
 
-A.3  CXA1645 series-LC luma trap, 68 uH + 28 pF, assumed 1.5 kOhm source
-------------------------------------------------------------------------
- 1.00 MHz   -0.3 dB
- 2.00 MHz   -2.0 dB
- 3.00 MHz   -8.4 dB
- 3.58 MHz  -28.2 dB
- 5.00 MHz   -5.1 dB
-resonance 3.647 MHz
+A.3  CXA1645 series-LC luma trap, assumed 1.5 kOhm source
+---------------------------------------------------------
+Saturn, datasheet values 68 uH + 28 pF
+   1.00 MHz   -0.3 dB
+   1.41 MHz   -0.8 dB
+   2.00 MHz   -2.0 dB
+   3.00 MHz   -8.4 dB
+   3.58 MHz  -28.2 dB
+   5.00 MHz   -5.1 dB
+  resonance 3.647 MHz
+PlayStation PU-18, 33 uH + 62 pF
+   1.00 MHz   -1.5 dB
+   1.41 MHz   -2.9 dB
+   2.00 MHz   -6.0 dB
+   3.00 MHz  -16.3 dB
+   3.58 MHz  -35.5 dB
+   5.00 MHz   -9.6 dB
+  resonance 3.519 MHz
+Mega Drive 1 shunt RC: R47 || R55 = 545 Ohm, 180 pF -> fc = 1.62 MHz
 
-A.4  2-chip Super NES edges: first order, tau = t(10-90 %) / 2.197
-------------------------------------------------------------------
-rise: tau 45.5 ns; after one 186 ns pixel 1.7 % remains
-fall: tau 113.8 ns; after one 186 ns pixel 19.5 % remains
+A.4  2-chip Super NES edges: first order, tau = t(10-90 %) / 2.197, t set by the target level
+---------------------------------------------------------------------------------------------
+to black or white: t(10-90 %) 100 ns, tau 45.5 ns; after one 186 ns pixel 1.7 % remains
+to medium grey: t(10-90 %) 330 ns, tau 150.2 ns; after one 186 ns pixel 29.0 % remains
 
 A.5  Comb residues and two-pole RC time constants
 -------------------------------------------------
 s = 1/2    2-line   0.0 %  3-line   0.0 %
-s = 0.533  2-line  10.3 %  3-line   1.1 %
-s = 0.733  2-line  66.8 %  3-line  44.7 %
 s = 1/3    2-line  50.0 %  3-line  25.0 %
 s = 0      2-line 100.0 %  3-line 100.0 %
 fc 0.8 MHz -> tau = 0.6436 / (2 pi fc) = 128.0 ns
@@ -1304,7 +1326,7 @@ embodiment 3  FWHM 0.933 mm = 1.24 x 0.75 mm pitch, 1.07 x 0.87 mm pitch
 
 Self-tests against the values printed in the document
 -----------------------------------------------------
-all 33 self-tests passed
+all 36 self-tests passed
 ```
 
 ---
@@ -1495,9 +1517,9 @@ head("A.1  Subcarrier advance per line s = fractional part of cycles per line")
 for name, cyc in (
     ("NES / Super NES (1364/6)", 1364 / 6),
     ("Mega Drive (3420/15)", 3420 / 15),
-    ("PlayStation (3413/15)", 3413 / 15),
+    ("PlayStation (3412.5/15)", 3412.5 / 15),
     ("N64, PS2, GameCube, PCE, C64", 227.5),
-    ("Saturn 320 mode (427 dots / 1.875)", 427 / 1.875),
+    ("Saturn 320 mode (427 / (2 x 61/65))", 427 / (2 * 61 / 65)),
 ):
     print(f"{name:36s} {cyc:9.4f} cycles  s = {cyc - math.floor(cyc):.4f}")
 
@@ -1515,26 +1537,32 @@ print("NES levels normalised (mV - 312) / 788:")
 for mv in (228, 616, 192, 500, 840, 256, 676, 552, 448, 896, 880, 712):
     print(f"  {mv:5d} mV -> {(mv-312)/788:+.3f}")
 
-head("A.3  CXA1645 series-LC luma trap, 68 uH + 28 pF, assumed 1.5 kOhm source")
-L, C, Rs = 68e-6, 28e-12, 1500.0
-for f in (1e6, 2e6, 3e6, FSC, 5e6):
-    X = 2 * math.pi * f * L - 1 / (2 * math.pi * f * C)
-    print(f"{f/1e6:5.2f} MHz {20*math.log10(abs(1j*X/(Rs+1j*X))):6.1f} dB")
-print(f"resonance {1/(2*math.pi*math.sqrt(L*C))/1e6:.3f} MHz")
+head("A.3  CXA1645 series-LC luma trap, assumed 1.5 kOhm source")
+Rs = 1500.0
+for label, L, C in (("Saturn, datasheet values 68 uH + 28 pF", 68e-6, 28e-12),
+                    ("PlayStation PU-18, 33 uH + 62 pF", 33e-6, 62e-12)):
+    print(label)
+    for f in (1e6, 1.41e6, 2e6, 3e6, FSC, 5e6):
+        X = 2 * math.pi * f * L - 1 / (2 * math.pi * f * C)
+        print(f"  {f/1e6:5.2f} MHz {20*math.log10(abs(1j*X/(Rs+1j*X))):6.1f} dB")
+    print(f"  resonance {1/(2*math.pi*math.sqrt(L*C))/1e6:.3f} MHz")
+Rsh = 1200 * 1000 / 2200
+print(f"Mega Drive 1 shunt RC: R47 || R55 = {Rsh:.0f} Ohm, 180 pF -> fc = "
+      f"{1/(2*math.pi*Rsh*180e-12)/1e6:.2f} MHz")
 
-head("A.4  2-chip Super NES edges: first order, tau = t(10-90 %) / 2.197")
-for name, t in (("rise", 100e-9), ("fall", 250e-9)):
-    tau = t / 2.197
+head("A.4  2-chip Super NES edges: first order, tau = t(10-90 %) / 2.197, t set by the target level")
+def snes_t(c):
+    return 100e-9 + (330e-9 - 100e-9) * 4 * c * (1 - c)
+for name, c in (("to black or white", 0.0), ("to medium grey", 0.5)):
+    tau = snes_t(c) / 2.197
     print(
-        f"{name}: tau {tau*1e9:.1f} ns; "
+        f"{name}: t(10-90 %) {snes_t(c)*1e9:.0f} ns, tau {tau*1e9:.1f} ns; "
         f"after one 186 ns pixel {math.exp(-186e-9/tau)*100:.1f} % remains"
     )
 
 head("A.5  Comb residues and two-pole RC time constants")
 for name, s in (
     ("s = 1/2", 0.5),
-    ("s = 0.533", 0.533),
-    ("s = 0.733", 0.733),
     ("s = 1/3", 1 / 3),
     ("s = 0", 0.0),
 ):
@@ -1729,11 +1757,14 @@ def check(name, got, want, tol):
 
 check("A.1 NES s", 1364 / 6 % 1, 1 / 3, 1e-9)
 check("A.1 Mega Drive s", 3420 / 15 % 1, 0.0, 1e-9)
-check("A.1 PlayStation s", 3413 / 15 % 1, 0.5333, 5e-5)
-check("A.1 Saturn 320 s", 427 / 1.875 % 1, 0.7333, 5e-5)
+check("A.1 PlayStation s", 3412.5 / 15 % 1, 0.5, 1e-9)
+check("A.1 Saturn 320 s", 427 / (2 * 61 / 65) % 1, 0.5, 1e-9)
 check("A.1 PC Engine 1365/6", 1365 / 6, 227.5, 1e-9)
 check("A.2 ACC gain", std / fund_n, 0.712, 5e-4)
 check("A.3 trap resonance MHz", 1 / (2 * math.pi * math.sqrt(68e-6 * 28e-12)) / 1e6, 3.65, 0.01)
+check("A.3 PU-18 resonance MHz", 1 / (2 * math.pi * math.sqrt(33e-6 * 62e-12)) / 1e6, 3.52, 0.01)
+check("A.3 Mega Drive shunt fc MHz", 1 / (2 * math.pi * 1200 * 1000 / 2200 * 180e-12) / 1e6, 1.62, 0.005)
+check("A.4 SNES tau to grey ns", snes_t(0.5) / 2.197 * 1e9, 150.2, 0.05)
 check("A.7 width at 5 %", k5, 4.895, 5e-4)
 check("A.7 prior-art sigma wide", 2.30 / k5 / line, 0.26, 0.005)
 check("A.7 prior-art sigma tall", 3.49 / k5 / line, 0.40, 0.005)
