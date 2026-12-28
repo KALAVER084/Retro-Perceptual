@@ -6,7 +6,7 @@ cable and the TV's circuits, to a measured electron beam drawing on phosphor thr
 
 Every stage is grounded in equations, datasheets, patents or explicitly documented assumptions.
 
-**Current release: 1.0.0-beta.5.** **[Download it from Releases](https://github.com/KALAVER084/Retro-Perceptual/releases/tag/v1.0.0-beta.5)**. What changed is listed in each release.
+**Current release: 1.0.0-beta.6.** **[Download it from Releases](https://github.com/KALAVER084/Retro-Perceptual/releases/tag/v1.0.0-beta.6)**. What changed is listed in each release.
 Saturn, GameCube, the window capture and both video recorders are the least tested parts; reports are very welcome.
 
 ![Super Metroid on a Sony Trinitron over composite](docs/images/metroid-compuesto.jpg)
@@ -154,7 +154,7 @@ refreshes, which is enough to turn these estimates into real requirements.
 
 ## Getting started
 
-1. Download the [1.0.0-beta.5 release](https://github.com/KALAVER084/Retro-Perceptual/releases/tag/v1.0.0-beta.5) and unzip the whole folder (the program and the core `.dll` files stay together).
+1. Download the [1.0.0-beta.6 release](https://github.com/KALAVER084/Retro-Perceptual/releases/tag/v1.0.0-beta.6) and unzip the whole folder (the program and the core `.dll` files stay together).
 2. Open `Retro Perceptual.exe` and drag a game onto the window, or use **File > Open game**.
 3. Press **F3** for picture settings and pick a TV under **TV (make and model)**. F3 opens in a simple view with the main choices; everything else is under **Advanced…**.
 

@@ -84,6 +84,36 @@ static bool gCapGot = false;                    // ya llegó al menos un cuadro
 static bool gCapGone = false;                   // la ventana se cerró
 static double gCapAud = 0;                      // muestras de silencio pendientes
 static unsigned long long gCapRuns = 0;
+// Compilación 168: recorte de bordes negros. Un juego en ventana sin bordes que dibuja su imagen 4:3 en una pantalla
+// ancha deja franjas negras a los lados; al meter la ventana entera en la tele 4:3 aparecían además franjas arriba y
+// abajo. Cada 15 cuadros la ventana entera se reduce a 704 × 480 en otra textura y se lee (un análisis de retraso); se
+// busca el rectángulo con algo más claro que 10/255. Se juntan 8 análisis (unos 2 s) y el recorte cambia solo si el
+// rectángulo se mantiene, para que una escena oscura no lo achique. Si aparece imagen fuera del recorte, se amplía en
+// el siguiente análisis. Las fracciones son del interior de la ventana, así que sobreviven a un cambio de tamaño.
+static bool gCapCrop = true;                    // menú Archivo; encendido por defecto
+static float gCropF[4] = { 0, 0, 1, 1 };        // recorte vigente: x0, y0, x1, y1 en fracciones del interior
+static float gCropAcc[4] = { 1, 1, 0, 0 };      // unión de los análisis de esta tanda
+static int gCropN = 0, gCropStable = 0; static float gCropCand[4] = { 0, 0, 1, 1 };
+static ID3D11Texture2D* gCapAn = nullptr; static ID3D11UnorderedAccessView* gCapAnU = nullptr;
+static ID3D11Texture2D* gCapAnStg = nullptr; static bool gCapAnPending = false;
+// Compilación 169: el recorte nunca es más angosto que 4:3. Quitar todo lo negro también quitaba el negro del propio
+// juego (filas oscuras arriba o abajo de su imagen): la imagen crecía y el sobrebarrido de la tele cortaba el marcador.
+// Ahora el rectángulo hallado se amplía alrededor de su centro hasta 4:3 (en píxeles de la ventana): se quitan solo las
+// franjas que agrega la ventana, y la imagen del juego entra entera, como en la tele con la consola.
+static void capCrop43(float sw, float sh) {
+    float w = (gCropF[2] - gCropF[0]) * sw, h = (gCropF[3] - gCropF[1]) * sh;
+    if (w < 1 || h < 1) return;
+    if (w * 3 < h * 4) {   // más angosto que 4:3: se ensancha
+        float nw = std::min(sw, h * 4 / 3) / sw, c = (gCropF[0] + gCropF[2]) / 2;
+        gCropF[0] = c - nw / 2; gCropF[2] = c + nw / 2;
+        if (gCropF[0] < 0) { gCropF[2] -= gCropF[0]; gCropF[0] = 0; } if (gCropF[2] > 1) { gCropF[0] -= gCropF[2] - 1; gCropF[2] = 1; }
+    } else {               // más ancho que 4:3: se agranda en alto
+        float nh = std::min(sh, w * 3 / 4) / sh, c = (gCropF[1] + gCropF[3]) / 2;
+        gCropF[1] = c - nh / 2; gCropF[3] = c + nh / 2;
+        if (gCropF[1] < 0) { gCropF[3] -= gCropF[1]; gCropF[1] = 0; } if (gCropF[3] > 1) { gCropF[1] -= gCropF[3] - 1; gCropF[3] = 1; }
+    }
+    for (int i = 0; i < 4; i++) gCropF[i] = std::clamp(gCropF[i], 0.0f, 1.0f);
+}
 
 static HSTRING capStr(const wchar_t* s) { HSTRING h = nullptr; WindowsCreateString(s, (UINT32)wcslen(s), &h); return h; }
 template <class T> static void capRel(T*& p) { if (p) { p->Release(); p = nullptr; } }
@@ -131,6 +161,9 @@ static void capStop() {
     capRel(gCapSrv); capRel(gCapTex); gCapTexW = gCapTexH = 0;
     for (int i = 0; i < 2; i++) { capRel(gCapStg[i]); gCapStgOk[i] = false; }
     capRel(gCapOutU); capRel(gCapOut);
+    capRel(gCapAnU); capRel(gCapAn); capRel(gCapAnStg); gCapAnPending = false;
+    for (int i = 0; i < 4; i++) gCropF[i] = (i < 2) ? 0.0f : 1.0f;
+    gCropAcc[0] = gCropAcc[1] = 1; gCropAcc[2] = gCropAcc[3] = 0; gCropN = 0; gCropStable = 0;
     gCapGot = false;
 }
 static void capUnload() { capStop(); logf("Captura de ventana: terminada\n"); }
@@ -172,7 +205,11 @@ static bool capLoad(const retro_game_info*) {
         hr = dev->CreateTexture2D(&t, nullptr, &gCapOut); if (FAILED(hr)) return fail("textura de salida");
         dev->CreateUnorderedAccessView(gCapOut, nullptr, &gCapOutU);
         t.Usage = D3D11_USAGE_STAGING; t.BindFlags = 0; t.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-        for (int i = 0; i < 2; i++) { hr = dev->CreateTexture2D(&t, nullptr, &gCapStg[i]); if (FAILED(hr)) return fail("copia legible"); gCapStgOk[i] = false; } }
+        for (int i = 0; i < 2; i++) { hr = dev->CreateTexture2D(&t, nullptr, &gCapStg[i]); if (FAILED(hr)) return fail("copia legible"); gCapStgOk[i] = false; }
+        hr = dev->CreateTexture2D(&t, nullptr, &gCapAnStg); if (FAILED(hr)) return fail("copia del análisis de bordes");
+        t.Usage = D3D11_USAGE_DEFAULT; t.BindFlags = D3D11_BIND_UNORDERED_ACCESS; t.CPUAccessFlags = 0;
+        hr = dev->CreateTexture2D(&t, nullptr, &gCapAn); if (FAILED(hr)) return fail("textura del análisis de bordes");
+        dev->CreateUnorderedAccessView(gCapAn, nullptr, &gCapAnU); }
     if (!csCap) { ID3DBlob* b = nullptr; if (compile("csCapScale", "cs_5_0", &b)) { dev->CreateComputeShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &csCap); b->Release(); } }
     if (!cbCap) { D3D11_BUFFER_DESC bd{}; bd.ByteWidth = 32; bd.Usage = D3D11_USAGE_DEFAULT; bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER; dev->CreateBuffer(&bd, nullptr, &cbCap); }
     if (!csCap || !cbCap) { hr = E_FAIL; return fail("sombreador de la captura"); }
@@ -238,10 +275,69 @@ static void capRun() {
     if (!gCapGone && gCapRuns % 30 == 0 && !IsWindow(gCapHwnd)) {
         gCapGone = true; logf("Captura de ventana: la ventana se cerró\n");
         coreMsg(T(L"la ventana capturada se cerró: queda la última imagen"), 5000);
+        PostMessageW(gWnd, WM_APP + 21, 0, 0);   // si la tele estaba encima del juego para jugarlo, deja de estarlo
     }
     if (gCapPool && !gCapGone) capPoll();
     if (gCapGot && csCap) {
         float sx, sy, sw, sh; capClientRect(sx, sy, sw, sh);
+        if (gCapCrop && gCapAnU && gCapAnStg && gCapRuns % 15 == 0) {
+            // lee el análisis anterior (ya listo) y pide uno nuevo de la ventana entera, estirada a 704 × 480
+            if (gCapAnPending) {
+                D3D11_MAPPED_SUBRESOURCE m{};
+                if (SUCCEEDED(ctx->Map(gCapAnStg, 0, D3D11_MAP_READ, 0, &m))) {
+                    int x0 = CAP_W, y0 = CAP_H, x1 = -1, y1 = -1; unsigned lit = 0;
+                    for (unsigned y = 0; y < CAP_H; y++) {
+                        const uint32_t* s = (const uint32_t*)((const uint8_t*)m.pData + (size_t)y * m.RowPitch);
+                        for (unsigned x = 0; x < CAP_W; x++) {
+                            uint32_t c = s[x]; unsigned mx = std::max({ c & 0xFF, (c >> 8) & 0xFF, (c >> 16) & 0xFF });
+                            if (mx > 10) { lit++; if ((int)x < x0) x0 = x; if ((int)x > x1) x1 = x; if ((int)y < y0) y0 = y; if ((int)y > y1) y1 = y; }
+                        }
+                    }
+                    ctx->Unmap(gCapAnStg, 0);
+                    if (lit > CAP_W * CAP_H / 50) {   // con casi todo negro (un fundido) el análisis no cuenta
+                        float f[4] = { (float)x0 / CAP_W, (float)y0 / CAP_H, (float)(x1 + 1) / CAP_W, (float)(y1 + 1) / CAP_H };
+                        gCropAcc[0] = std::min(gCropAcc[0], f[0]); gCropAcc[1] = std::min(gCropAcc[1], f[1]);
+                        gCropAcc[2] = std::max(gCropAcc[2], f[2]); gCropAcc[3] = std::max(gCropAcc[3], f[3]);
+                        // imagen fuera del recorte vigente: se amplía ya
+                        if (f[0] < gCropF[0] - 0.005f || f[1] < gCropF[1] - 0.005f || f[2] > gCropF[2] + 0.005f || f[3] > gCropF[3] + 0.005f) {
+                            gCropF[0] = std::min(gCropF[0], f[0]); gCropF[1] = std::min(gCropF[1], f[1]);
+                            gCropF[2] = std::max(gCropF[2], f[2]); gCropF[3] = std::max(gCropF[3], f[3]);
+                            capCrop43(sw, sh);
+                            logf("Captura de ventana: recorte ampliado a %.3f %.3f %.3f %.3f\n", gCropF[0], gCropF[1], gCropF[2], gCropF[3]);
+                        }
+                        if (++gCropN >= 8) {
+                            float* a = gCropAcc;
+                            bool big = a[2] - a[0] > 0.25f && a[3] - a[1] > 0.25f;
+                            bool same = fabsf(a[0] - gCropCand[0]) < 0.005f && fabsf(a[1] - gCropCand[1]) < 0.005f &&
+                                        fabsf(a[2] - gCropCand[2]) < 0.005f && fabsf(a[3] - gCropCand[3]) < 0.005f;
+                            gCropStable = same ? gCropStable + 1 : 0;
+                            for (int i = 0; i < 4; i++) gCropCand[i] = a[i];
+                            float old[4]; for (int i = 0; i < 4; i++) { old[i] = gCropF[i]; gCropF[i] = a[i]; }
+                            capCrop43(sw, sh);   // se compara el recorte ya llevado a 4:3 con el vigente
+                            bool differs = fabsf(old[0] - gCropF[0]) > 0.005f || fabsf(old[1] - gCropF[1]) > 0.005f ||
+                                           fabsf(old[2] - gCropF[2]) > 0.005f || fabsf(old[3] - gCropF[3]) > 0.005f;
+                            if (!(big && gCropStable >= 1 && differs)) for (int i = 0; i < 4; i++) gCropF[i] = old[i];
+                            else {   // el mismo rectángulo dos tandas seguidas (unos 4 s)
+                                logf("Captura de ventana: bordes negros recortados: %.3f %.3f %.3f %.3f\n", gCropF[0], gCropF[1], gCropF[2], gCropF[3]);
+                            }
+                            gCropAcc[0] = gCropAcc[1] = 1; gCropAcc[2] = gCropAcc[3] = 0; gCropN = 0;
+                        }
+                    }
+                }
+            }
+            float cbA[8] = { sx, sy, sw, sh, 0, 0, (float)CAP_W, (float)CAP_H };
+            ctx->UpdateSubresource(cbCap, 0, nullptr, cbA, 0, 0);
+            ctx->CSSetShader(csCap, nullptr, 0); ctx->CSSetConstantBuffers(9, 1, &cbCap);
+            ctx->CSSetShaderResources(15, 1, &gCapSrv); ctx->CSSetUnorderedAccessViews(5, 1, &gCapAnU, nullptr);
+            ctx->Dispatch((CAP_W + 7) / 8, (CAP_H + 7) / 8, 1);
+            ID3D11ShaderResourceView* nS0 = nullptr; ID3D11UnorderedAccessView* nU0 = nullptr;
+            ctx->CSSetShaderResources(15, 1, &nS0); ctx->CSSetUnorderedAccessViews(5, 1, &nU0, nullptr);
+            ctx->CopyResource(gCapAnStg, gCapAn); gCapAnPending = true;
+        }
+        if (gCapCrop) {   // el recorte vigente, dentro del interior de la ventana
+            float nx = sx + gCropF[0] * sw, ny = sy + gCropF[1] * sh;
+            sw *= gCropF[2] - gCropF[0]; sh *= gCropF[3] - gCropF[1]; sx = nx; sy = ny;
+        }
         // imagen 4:3 en 704 × 480 (píxel de 10/11): la ventana entra entera, con franjas negras si no es 4:3
         double ar = (double)sw / sh, dw = CAP_W, dh = CAP_H;
         if (ar > 4.0 / 3.0) dh = CAP_H * (4.0 / 3.0) / ar; else dw = CAP_W * ar / (4.0 / 3.0);

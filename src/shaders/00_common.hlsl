@@ -34,7 +34,7 @@ RWTexture2D<float4> dstT : register(u0);
 static const float TAU = 6.28318530718;
 // fase de la subportadora: 1/3 de ciclo por línea; en entrelazado, cada fila pertenece a un campo
 // entrelazado: el segundo campo (filas impares) va 263 líneas después del primero (compilación 135; antes +1)
-float phaseAt(uint k, uint y) { float ln = (float)(ilace > 0.5 ? (y >> 1) : y); float f2 = ilace > 0.5 ? (float)(y & 1) * frac(263.0 * lineStep) : 0; return TAU * (k / spc + ln * lineStep + f2 + framePhase); }
+float phaseAt(uint k, uint y) { float ln = (float)(ilace > 0.5 ? (y >> 1) : y); float f2 = ilace > 0.5 ? (float)(y & 1) * (ilace > 1.5 ? lineStep : frac(263.0 * lineStep)) : 0;   /* ilace 2: reptación de antes (+1 línea) */ return TAU * (k / spc + ln * lineStep + f2 + framePhase); }
 
 // Tarjeta CGA: la señal compuesta sale de los 16 colores RGBI. Cada color tiene un nivel fijo y una
 // onda cuadrada a la frecuencia del color, con una fase distinta por color (modelo medido por reenigne).

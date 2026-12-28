@@ -4,7 +4,7 @@ static void refitFull();   // en 13_main_window
 
 // ============================================================ ventana de ajustes
 static HWND gSet = nullptr;
-enum { ID_CABLE = 100, ID_TB = 200, ID_CRAWL = 300, ID_ASPECT = 301, ID_RESET = 302, ID_SYS = 303, ID_COMB = 304, ID_BEAM = 305, ID_SCALE = 306, ID_COLOR = 307, ID_ILACE = 308, ID_SVM = 309, ID_PRESET = 310, ID_GUN = 311, ID_EYE = 312, ID_DEC = 313, ID_ABL = 314, ID_SETUP = 315, ID_AHEAD = 316, ID_HALO = 317, ID_TVMODEL = 318, ID_SNES1 = 319, ID_PCMON = 320, ID_SVGA = 321, ID_GRILLE = 322, ID_KNOBRESET = 323, ID_KNOBSYS = 324, ID_HDR = 325, ID_TAIL = 326, ID_COMBAD = 327, ID_ADV = 328, ID_WIRES = 329 };
+enum { ID_CABLE = 100, ID_TB = 200, ID_CRAWL = 300, ID_ASPECT = 301, ID_RESET = 302, ID_SYS = 303, ID_COMB = 304, ID_BEAM = 305, ID_SCALE = 306, ID_COLOR = 307, ID_ILACE = 308, ID_SVM = 309, ID_PRESET = 310, ID_GUN = 311, ID_EYE = 312, ID_DEC = 313, ID_ABL = 314, ID_SETUP = 315, ID_AHEAD = 316, ID_HALO = 317, ID_TVMODEL = 318, ID_SNES1 = 319, ID_PCMON = 320, ID_SVGA = 321, ID_GRILLE = 322, ID_KNOBRESET = 323, ID_KNOBSYS = 324, ID_HDR = 325, ID_TAIL = 326, ID_COMBAD = 327, ID_ADV = 328, ID_WIRES = 329, ID_BEAMCLK = 330, ID_OLDCRAWL = 331 };
 struct Slider { const wchar_t* name; float* v; float lo, hi, step; const wchar_t* unit; HWND tb, lbl; };
 static Slider gSl[20] = {
     { L"Ancho de banda del brillo (en RGB, de cada canal)", &cfg.bwY, 2.0f, 10.0f, 0.1f, L"MHz" },
@@ -34,7 +34,7 @@ static HWND gTvSel = nullptr, gTvLbl = nullptr, gMonSel = nullptr, gSvgaSel = nu
 // Vista simple de F3 (compilación 139): solo lo que cambia la experiencia; lo demás, detrás de «Avanzado…». Cada tele
 // trae sus valores de fábrica igual que siempre: solo dejan de estar a la vista. La ventana se arma entera (vista
 // avanzada) y la simple esconde el resto y apila lo suyo en una columna.
-static HWND gWiresChk = nullptr;
+static HWND gWiresChk = nullptr, gBeamClkChk = nullptr, gOldCrawlChk = nullptr;
 static HWND gMonLbl = nullptr, gCableLbl = nullptr, gAspectLbl = nullptr, gAheadLbl = nullptr, gResetBtn = nullptr, gAdvBtn = nullptr;
 struct F3Pos { HWND h; RECT r; };
 static std::vector<F3Pos> gF3Pos;   // posición de cada control en la vista avanzada
@@ -151,6 +151,8 @@ static void syncSettings() {
     SendMessageW(gGun, CB_SETCURSEL, cfg.gun, 0);
     SendMessageW(gHalo, BM_SETCHECK, cfg.halo ? BST_CHECKED : BST_UNCHECKED, 0); EnableWindow(gHalo, tube);
     SendMessageW(gTail, BM_SETCHECK, cfg.tail ? BST_CHECKED : BST_UNCHECKED, 0); EnableWindow(gTail, tube); EnableWindow(gSl[19].tb, tube && cfg.tail);
+    SendMessageW(gBeamClkChk, BM_SETCHECK, gBeamClock ? BST_CHECKED : BST_UNCHECKED, 0);
+    SendMessageW(gOldCrawlChk, BM_SETCHECK, gOldCrawl ? BST_CHECKED : BST_UNCHECKED, 0);
     SendMessageW(gWiresChk, BM_SETCHECK, gWires ? BST_CHECKED : BST_UNCHECKED, 0); EnableWindow(gWiresChk, gTvModel == 0 && gGrilleOn && !pc);
     SendMessageW(gGrille, BM_SETCHECK, gGrilleOn ? BST_CHECKED : BST_UNCHECKED, 0); EnableWindow(gGrille, tube && gSys != SYS_PC);
     SendMessageW(gSnes1, BM_SETCHECK, cfg.snes1 ? BST_CHECKED : BST_UNCHECKED, 0); EnableWindow(gSnes1, gSys == SYS_SNES);
@@ -281,6 +283,8 @@ static LRESULT CALLBACK setProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (LOWORD(w) == ID_TAIL) { cfg.tail = SendMessageW(gTail, BM_GETCHECK, 0, 0) == BST_CHECKED; saveCfg(); syncSettings(); }
         if (LOWORD(w) == ID_KNOBRESET) { gGameKnobs = false; saveKnobs(); gBri = cfg.bri; gCon = cfg.con; syncSettings(); }
         if (LOWORD(w) == ID_KNOBSYS) { cfg.bri = gBri; cfg.con = gCon; gGameKnobs = false; saveKnobs(); saveCfg(); syncSettings(); }
+        if (LOWORD(w) == ID_OLDCRAWL) { gOldCrawl = SendMessageW(gOldCrawlChk, BM_GETCHECK, 0, 0) == BST_CHECKED; saveCfg(); logf("Reptación de antes: %s\n", gOldCrawl ? "sí" : "no"); }
+        if (LOWORD(w) == ID_BEAMCLK) { gBeamClock = SendMessageW(gBeamClkChk, BM_GETCHECK, 0, 0) == BST_CHECKED; saveCfg(); logf("F8 con reloj propio: %s\n", gBeamClock ? "sí" : "no"); }
         if (LOWORD(w) == ID_WIRES) { gWires = SendMessageW(gWiresChk, BM_GETCHECK, 0, 0) == BST_CHECKED; saveCfg(); gDrawDirty = true; }
         if (LOWORD(w) == ID_GRILLE) { gGrilleOn = SendMessageW(gGrille, BM_GETCHECK, 0, 0) == BST_CHECKED; saveCfg(); gDrawDirty = true; }
         if (LOWORD(w) == ID_SNES1) { cfg.snes1 = SendMessageW(gSnes1, BM_GETCHECK, 0, 0) == BST_CHECKED; saveCfg(); }
@@ -413,6 +417,8 @@ static void showSettings() {
         mkSlider(19);
         gGrille = mk(L"BUTTON", T(L"Rejilla de fósforo: la máscara de cada tubo (franjas en las Sony, ranuras en las demás; se apaga si no cabe)"), BS_AUTOCHECKBOX | WS_TABSTOP, 14, y, 400, 22, ID_GRILLE); y += 28;
         gWiresChk = mk(L"BUTTON", T(L"Hilos amortiguadores (tele hipotética de rejilla): las dos líneas finas que sostienen la rejilla de un Trinitron"), BS_AUTOCHECKBOX | WS_TABSTOP, 14, y, 400, 22, ID_WIRES); y += 28;
+        gBeamClkChk = mk(L"BUTTON", T(L"F8 con reloj propio (prueba): el haz sigue al tiempo real y un refresco perdido no repite una franja"), BS_AUTOCHECKBOX | WS_TABSTOP, 14, y, 400, 22, ID_BEAMCLK); y += 28;
+        gOldCrawlChk = mk(L"BUTTON", T(L"Reptación de antes (estética, no exacta): fase de color de la beta 4 en PlayStation, Saturn, PC Engine y 480i"), BS_AUTOCHECKBOX | WS_TABSTOP, 14, y, 400, 22, ID_OLDCRAWL); y += 28;
         gSnes1 = mk(L"BUTTON", T(L"Super Nintendo de 1 chip (1CHIP, desde 1995): sin la estela del chip de video de la de 2 chips"), BS_AUTOCHECKBOX | WS_TABSTOP, 14, y, 400, 22, ID_SNES1); y += 28;
         gAbl = mk(L"BUTTON", T(L"Limitador de corriente (ABL): una pantalla casi toda clara se ve más apagada"), BS_AUTOCHECKBOX | WS_TABSTOP, 14, y, 400, 22, ID_ABL); y += 28;
         gCrawl = mk(L"BUTTON", T(L"Movimiento de puntos del color, cuadro a cuadro (como la tele)"), BS_AUTOCHECKBOX | WS_TABSTOP, 14, y, 400, 22, ID_CRAWL); y += 30;

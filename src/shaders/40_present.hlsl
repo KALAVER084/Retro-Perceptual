@@ -3,7 +3,7 @@ cbuffer F : register(b1) {
     float4 rect;            // x0, y0, ancho, alto en píxeles del monitor
     float fW, fH, fN, sigV;
     float texW, texH, raw, rotQ;           // rotQ: monitor girado (×90° contra el reloj), juegos de arcade verticales
-    float beamBack, grille, beamK, beamSub;    // refrescos perdidos que se reponen; rejilla de fósforo (1 = sí); refrescos por cuadro y refresco actual
+    float beamBack, grille, beamK, beamSub;    // barrido (compilación 149): fin del intervalo del haz; rejilla de fósforo (1 = sí); refrescos por cuadro (no tiene que ser entero); inicio del intervalo
     float gainB, prevOk, dimB, ssF;
     float4 cm0, cm1, cm2;                  // matriz de color del tubo (filas)
     float ovs, nesF, spotV, vScale;        // sobrebarrido; NES (colores en crudo); punto del haz en alto (filas) y 1/filas por línea
@@ -12,8 +12,16 @@ cbuffer F : register(b1) {
     float4 sm3;                            // cámara lenta: (exposición en µs de tele, ganancia, libre, libre)
     float4 gr;                             // rejilla: (terna en píxeles, paso vertical de las ranuras en píxeles, puente / paso, normalización)
     float4 gr2;                            // rejilla: (ganancia del píxel más cubierto, 1 = lupa, tamaño mínimo del punto, ancho de los hilos amortiguadores en px)
+    float4 bcC, bcP;                       // reloj propio, cuenta de exposición (compilación 159): (inicio, fin del intervalo repetido, veces, activa) para el cuadro actual y el anterior
 };
 Texture2D<float4> beamT : register(t2);
+// Cuenta de exposición: qué parte de la luz de cada fila (que dura L cuadros desde que pasa el haz) cayó en el intervalo
+// repetido c.xy, contado desde el inicio del cuadro que compensa (los cuadros 1 a 3 anteriores); c.z = veces repetido
+float3 expoComp(float y, float3 L, float4 c) {
+    float3 d = 0;
+    [unroll] for (int n = 1; n <= 3; n++) { float s0 = y - n; d += max(0, min(s0 + L, c.y) - max(s0, c.x)); }
+    return saturate(1 - c.z * d / max(L, 1e-4));
+}
 Texture2D<float4> rawT : register(t3);
 Texture2D<float4> prevT : register(t4);
 StructuredBuffer<float> ablB : register(t7);
@@ -266,17 +274,27 @@ float4 psMain(float4 pos : SV_Position) : SV_Target {
     if (ep1 > 0.5) { float g = ablB[0]; cur *= g; prv *= g; }   // limitador de corriente
     cur = max(float3(dot(cm0.xyz, cur), dot(cm1.xyz, cur), dot(cm2.xyz, cur)), 0);   // fósforos y blanco del tubo
     prv = max(float3(dot(cm0.xyz, prv), dot(cm1.xyz, prv), dot(cm2.xyz, prv)), 0);
-    if (beamK < 1.5) return outC(grilleMask(cur * dimB, pos.xy));
+    if (abs(beamK) < 1.5) return outC(grilleMask(cur * dimB, pos.xy));
     // Barrido del haz (Blur Busters / Timothy Lottes, licencia MIT): cada punto se enciende cuando el haz
     // llega a su altura y emite durante un tiempo proporcional a su brillo, repartido entre los refrescos
     // del monitor. Los puntos oscuros duran muy poco y los claros más (persistencia variable por punto).
-    // tras un refresco perdido, este refresco repone también la franja que no se vio (ventana desde f0 - beamBack)
-    float K = beamK, f0 = beamSub, fs = beamSub - beamBack, tb = uv.y * K;   // momento (en refrescos) en que el haz pasa por esta altura
+    // Compilación 149: el tiempo se mide en cuadros del juego desde que el haz empieza el cuadro actual. Este refresco
+    // muestra la luz que el haz emitió entre ts (beamSub) y te (beamBack) y dura 1/K cuadros en pantalla, así que su
+    // brillo es la luz del intervalo por K. Con el ritmo enganchado, ts y te caen en refrescos enteros (lo de siempre);
+    // con el reloj propio, en cualquier punto, y un refresco perdido solo hace más ancho el intervalo siguiente.
+    float K = abs(beamK), ts = beamSub, te = beamBack, tb = uv.y;   // momento (en cuadros) en que el haz pasa por esta altura
+    // (las «franjas enteras» de la 154 a la 157 se quitaron en la 158: con la relación entera no hacen falta, y al mover
+    // los ojos se notaban los escalones entre franjas)
+    float t0 = tb, t1 = tb - 1;
     // con HDR (experimental) cada refresco puede emitir hasta hb veces el blanco: la emisión dura 1/hb y se ve igual de brillante
     float hb = hdrHead();
-    float3 Lc = saturate(cur) * K * gainB / hb, Lp = saturate(prv) * K * gainB / hb, o;
-    o = max(0, min(tb + Lc, f0 + 1) - max(tb, fs))                 // cuadro actual: empieza cuando pasa el haz
-      + max(0, min(tb - K + Lp, f0 + 1) - max(tb - K, fs));        // cola del cuadro anterior
+    float3 Lc = saturate(cur) * gainB / hb, Lp = saturate(prv) * gainB / hb, o;
+    // Cuenta de exposición (compilación 159, etapa 2): cuando Windows pierde un refresco, el monitor repite la imagen
+    // anterior y las filas de ese intervalo del haz reciben su luz dos veces. El cuadro siguiente que pasa por esas filas
+    // emite de menos lo mismo: la parte de la luz de cada fila que cayó en el intervalo repetido.
+    float3 kc = bcC.w > 0.5 ? expoComp(tb, Lc, bcC) : 1, kp = bcP.w > 0.5 ? expoComp(tb, Lp, bcP) : 1;
+    o = (max(0, min(t0 + Lc, te) - max(t0, ts)) * kc               // cuadro actual: empieza cuando pasa el haz
+       + max(0, min(t1 + Lp, te) - max(t1, ts)) * kp) * K;         // cola del cuadro anterior
     return outC(grilleMask(o * hb, pos.xy));
 }
 // Desenfoque del ojo: lo que le falta a tu vista frente al monitor para ver la imagen como desde el sofá frente a

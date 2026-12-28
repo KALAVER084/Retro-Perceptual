@@ -357,6 +357,9 @@ static int gTvModel = TV_DEFAULT;
 // salida HDR (experimental, sin probar en un monitor HDR real; compilación 111): apagada por defecto
 static bool gHdrOn = false; static float gHdrWhite = 200.0f, gHdrCap = 0.0f;   // blanco en nits; tope del pico en nits (0 = el que informa el monitor)
 static int gExpResIni = 3;   // resolución del video exportado (la usa la grabadora, versión 104)
+static bool gOldCrawl = false;   // reptación de antes (compilación 165): los valores de fase de la beta 4, por gusto; ver 07_gpu.inl
+static const bool gBeamVrr = false;   // F8 con frecuencia variable (compilaciones 161 a 163, prueba): quitado en la 164 (el panel de prueba parpadeaba); el código queda desactivado
+static bool gBeamClock = false; // F8 con reloj propio (compilación 149, prueba): el haz sigue al tiempo real y no a los refrescos
 static bool gWires = true;       // hilos amortiguadores en la tele hipotética de rejilla (compilación 140)
 static bool gGrilleOn = true;   // rejilla de fósforo: un solo ajuste para todos los sistemas, encendida por defecto (versión 94)
 static bool gTvDefaultNew = false;
@@ -437,7 +440,7 @@ static void loadCfg() {
         gF3Adv = rd(L"ajustes_avanzados", 0) != 0; gView.on = rd(L"activo", 0) != 0; gView.tvIn = std::clamp(rd(L"tele_pulgadas", 27), 12.0f, 40.0f); gView.sofaM = std::clamp(rd(L"sofa_metros", 2.3f), 0.8f, 5.0f);
         gView.monIn = rd(L"monitor_pulgadas", 0); gView.deskCm = std::clamp(rd(L"escritorio_cm", 50), 25.0f, 200.0f);
         gTvModel = std::clamp((int)rd(L"modelo_tele", (float)TV_DEFAULT), 0, TV_MODEL_COUNT - 1);
-        gGrilleOn = rd(L"rejilla", 1) != 0; gWires = rd(L"hilos", 1) != 0;
+        gGrilleOn = rd(L"rejilla", 1) != 0; gWires = rd(L"hilos", 1) != 0; gBeamClock = rd(L"barrido_reloj", 0) != 0; gOldCrawl = rd(L"reptacion_antigua", 0) != 0;
         gExpResIni = std::clamp((int)rd(L"video_resolucion", 3), 0, 3);
         gHdrOn = rd(L"hdr", 0) != 0; gHdrWhite = std::clamp(rd(L"hdr_blanco", 200), 80.0f, 480.0f); gHdrCap = std::clamp(rd(L"hdr_tope", 0), 0.0f, 10000.0f);
         gLang = rd(L"idioma", 1.0f) > 0.5f ? 1 : 0;   // 1 inglés (por defecto desde la versión 42), 0 español
@@ -520,7 +523,7 @@ static void saveCfg() {
     gCfgSys[slotOf(gSys)] = cfg;
     iniW(SYS_PC, L"monitor", (float)gPcMonGen); iniW(SYS_PC, L"monitores", 1); iniW(SYS_PC, L"svga", (float)gDosSvga);
     {   auto wr = [](const wchar_t* k, float v) { wchar_t b[32]; swprintf(b, 32, L"%g", v); iniPut(L"vista", k, b); };
-        wr(L"ajustes_avanzados", gF3Adv ? 1.0f : 0.0f); wr(L"activo", (float)gView.on); wr(L"tele_pulgadas", gView.tvIn); wr(L"sofa_metros", gView.sofaM); wr(L"monitor_pulgadas", gView.monIn); wr(L"escritorio_cm", gView.deskCm); wr(L"modelo_tele", (float)gTvModel); wr(L"rejilla", gGrilleOn ? 1.0f : 0.0f); wr(L"hilos", gWires ? 1.0f : 0.0f); wr(L"video_resolucion", (float)gExpResIni); wr(L"hdr", gHdrOn ? 1.0f : 0.0f); wr(L"hdr_blanco", gHdrWhite); wr(L"hdr_tope", gHdrCap); wr(L"idioma", (float)gLang); wr(L"version", 4); }
+        wr(L"ajustes_avanzados", gF3Adv ? 1.0f : 0.0f); wr(L"activo", (float)gView.on); wr(L"tele_pulgadas", gView.tvIn); wr(L"sofa_metros", gView.sofaM); wr(L"monitor_pulgadas", gView.monIn); wr(L"escritorio_cm", gView.deskCm); wr(L"modelo_tele", (float)gTvModel); wr(L"rejilla", gGrilleOn ? 1.0f : 0.0f); wr(L"hilos", gWires ? 1.0f : 0.0f); wr(L"barrido_reloj", gBeamClock ? 1.0f : 0.0f); wr(L"reptacion_antigua", gOldCrawl ? 1.0f : 0.0f); wr(L"video_resolucion", (float)gExpResIni); wr(L"hdr", gHdrOn ? 1.0f : 0.0f); wr(L"hdr_blanco", gHdrWhite); wr(L"hdr_tope", gHdrCap); wr(L"idioma", (float)gLang); wr(L"version", 4); }
     {   wchar_t b[32]; swprintf(b, 32, L"%g", gDead); iniPut(L"mandos", L"zona_muerta", b);
         swprintf(b, 32, L"%d", gDosPad); iniPut(L"mandos", L"dos", b);
         for (int s = 0; s < SYS_COUNT; s++) { std::wstring k = std::wstring(L"cruceta_") + SECT[s]; swprintf(b, 32, L"%d", gStickDpad[s]); iniPut(L"mandos", k.c_str(), b); } }

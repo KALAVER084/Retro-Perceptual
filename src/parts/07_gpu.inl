@@ -5,6 +5,7 @@
 static IDXGISwapChain1* swap = nullptr;
 static ID3D11RenderTargetView* rtv = nullptr;
 static UINT gSwapFlags = 0; static HANDLE gLatWait = nullptr; static int gBeamBack = 0;
+static bool gTearOk = false;   // la cadena admite presentar sin sincronía (frecuencia variable)
 static ID3D11Texture2D* texIn = nullptr; static ID3D11ShaderResourceView* srvIn = nullptr;
 static const int INW = 4096, INH = 2560;
 static unsigned gDW = 0, gDH = 0;   // tamaño del cuadro que se está mostrando
@@ -13,6 +14,8 @@ static ID3D11Texture2D* tT[5] = {}; static ID3D11ShaderResourceView* tS[5] = {};
 static int gCur = 3;                 // textura con el cuadro actual ya procesado (3 o 4); la otra guarda el anterior
 static bool gPrevOk = false;         // el cuadro anterior existe y tiene el mismo tamaño
 static unsigned gPrevN = 0, gPrevH = 0;
+static bool gBeamClk = false; static volatile long gSlotSeq = 0; static float gBeamKf = 0, gBeamTs = 0, gBeamTe = 0;
+static float gBeamCc[4] = {}, gBeamCp[4] = {};   // cuenta de exposición (compilación 159): ver 40_present.hlsl   // barrido con reloj propio (compilación 149)
 static float gBeamDim = 1.0f;        // brillo cuando el barrido está en pausa (igual al del barrido: sin saltos de brillo)
 static int gBeamK = 0, gBeamSub = 0; // refrescos del monitor por cuadro del juego y refresco actual (0 = sin simulación)
 static ID3D11ComputeShader *csPre = nullptr, *csDacS = nullptr, *csRfS = nullptr, *csRfN = nullptr;
@@ -116,7 +119,7 @@ struct CBP {
     float tintC, tintS, tp1, tp2;
     float kQ[256]; int32_t rQ, iq; float iqC, iqS;   // demodulador I/Q (RCA CT-100): filtro propio de Q y eje de I
 };
-struct CBF { float rect[4]; float fW, fH, fN, sigV; float texW, texH, raw, pad; float beamBack, grille, beamK, beamSub; float gainB, prevOk, dimB, ssF; float cm[3][4]; float ovs, nesF, spotV, vScale; float eyeOn, ep1, ep2, ep3; float sm0[4], sm1[4], sm2[4], sm3[4]; float gr[4], gr2[4]; };
+struct CBF { float rect[4]; float fW, fH, fN, sigV; float texW, texH, raw, pad; float beamBack, grille, beamK, beamSub; float gainB, prevOk, dimB, ssF; float cm[3][4]; float ovs, nesF, spotV, vScale; float eyeOn, ep1, ep2, ep3; float sm0[4], sm1[4], sm2[4], sm3[4]; float gr[4], gr2[4]; float bcC[4], bcP[4]; };
 static CBP gP{};
 static float gSigV = 0.45f;   // suavidad vertical en líneas de la imagen, calculada por sistema
 
@@ -250,16 +253,23 @@ static bool gpuInit(HWND w) {
     sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT; sd.BufferCount = 2; sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
     // cola de presentación de 1 cuadro como máximo (por defecto Windows deja hasta 3 en espera: hasta 3 refrescos
     // de retraso), y un aviso para empezar a emular justo cuando hay lugar: entrada leída lo más tarde posible
-    sd.Flags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT; gSwapFlags = sd.Flags;
+    sd.Flags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+    {   // compilación 161: el permiso de presentar sin sincronía (tearing) es lo que Microsoft pide para la frecuencia
+        // variable; la bandera en la cadena no cambia nada mientras no se presente con DXGI_PRESENT_ALLOW_TEARING
+        IDXGIFactory5* f5 = nullptr; BOOL ok = FALSE;
+        if (SUCCEEDED(fac->QueryInterface(__uuidof(IDXGIFactory5), (void**)&f5))) { if (FAILED(f5->CheckFeatureSupport(DXGI_FEATURE_PRESENT_ALLOW_TEARING, &ok, sizeof(ok)))) ok = FALSE; f5->Release(); }
+        (void)ok;   // compilación 164: la bandera de tearing se quitó con la etapa 3; la cadena vuelve a ser la de la 159
+    }
+    gSwapFlags = sd.Flags;
     if (FAILED(fac->CreateSwapChainForHwnd(dev, w, &sd, nullptr, nullptr, &swap))) {
-        sd.SwapEffect = DXGI_SWAP_EFFECT_DISCARD; sd.BufferCount = 1; sd.Flags = 0; gSwapFlags = 0;
+        sd.SwapEffect = DXGI_SWAP_EFFECT_DISCARD; sd.BufferCount = 1; sd.Flags = 0; gSwapFlags = 0; gTearOk = false;
         if (FAILED(fac->CreateSwapChainForHwnd(dev, w, &sd, nullptr, nullptr, &swap))) { MessageBoxW(nullptr, T(L"No se pudo crear la cadena de presentación."), APPNAME, MB_ICONERROR); return false; }
     }
     fac->MakeWindowAssociation(w, DXGI_MWA_NO_ALT_ENTER);
     {   IDXGISwapChain2* s2 = nullptr;
         if (gSwapFlags && SUCCEEDED(swap->QueryInterface(__uuidof(IDXGISwapChain2), (void**)&s2))) {
             s2->SetMaximumFrameLatency(1); gLatWait = s2->GetFrameLatencyWaitableObject(); s2->Release();
-            logf("Presentación: cola de 1 cuadro con espera\n");
+            logf("Presentación: cola de 1 cuadro con espera%s\n", gTearOk ? " (admite frecuencia variable)" : "");
         } else {
             IDXGIDevice1* d1 = nullptr;
             if (SUCCEEDED(dev->QueryInterface(__uuidof(IDXGIDevice1), (void**)&d1))) { d1->SetMaximumFrameLatency(1); d1->Release(); }
@@ -610,12 +620,13 @@ static void updateChain() {
             // patrón de color sea el nativo a la nueva escala (multiplicar los ciclos por X cambiaba la
             // fracción: a 2× quedaba 0.067 por línea y el patrón se deslizaba lento, como agua)
             pclk = 15.0 / div; lineCyc = 227.5; frameStep = 0.5;
+            if (gOldCrawl) { lineCyc = 3413.0 / 15.0; frameStep = fmod(263.0 * 3413.0 / 15.0, 1.0); }   // reptación de antes (beta 4)
             dispAspect = 4.0 / 3.0;
         } else if (gSys == SYS_PS2) {
             // PS2: el GS genera el video con un reloj de 54 MHz (cuatro veces la frecuencia de muestreo de video
             // estándar, 13.5 MHz) y 3432 de esos ciclos por línea = 227.5 ciclos de color, como el NTSC de
             // emisión: la fase se invierte en cada línea. Unos 2560 ciclos activos se reparten entre los píxeles.
-            pclk = W * (54.0 / 2560.0) / 3.579545; lineCyc = 227.5; frameStep = 0.5;
+            pclk = W * (54.0 / 2560.0) / 3.579545; lineCyc = 227.5; frameStep = (gOldCrawl && Hn > 300) ? 0.75 : 0.5;
             dispAspect = gWide16 ? 16.0 / 9.0 : 4.0 / 3.0;
         } else if (gSys == SYS_SAT) {
             // Saturn: reloj de video 28.63636 MHz (8 × subportadora), un punto cada 4 en baja resolución: 352 de ancho =
@@ -627,17 +638,21 @@ static void updateChain() {
             double base = b352 ? 2.0 : 2.0 * 61.0 / 65.0;
             pclk = Wn > 400 ? 2.0 * base : base;
             lineCyc = 227.5; frameStep = 0.5;
+            if (gOldCrawl) {   // reptación de antes (beta 4): 320 de ancho a 1.875 × subportadora, 427 puntos = 227.733 ciclos
+                double b0 = b352 ? 2.0 : 1.875; pclk = Wn > 400 ? 2.0 * b0 : b0; lineCyc = b352 ? 227.5 : 427.0 / 1.875;
+                frameStep = Hn > 300 ? fmod(262.5 * lineCyc, 1.0) : fmod(263.0 * lineCyc, 1.0);
+            }
             dispAspect = 0;
         } else if (gSys == SYS_GC) {
             // GameCube: la interfaz de video saca muestras a 13.5 MHz (la frecuencia de muestreo de video estándar),
             // 858 por línea = 227.5 ciclos de color (fase invertida en cada línea); 640 puntos del cuadro por línea
-            pclk = Wn * (13.5 / 640.0) / 3.579545; lineCyc = 227.5; frameStep = 0.5;
+            pclk = Wn * (13.5 / 640.0) / 3.579545; lineCyc = 227.5; frameStep = (gOldCrawl && Hn > 300) ? 0.75 : 0.5;
             dispAspect = gWide16 ? 16.0 / 9.0 : 4.0 / 3.0;
         } else if (gSys == SYS_DC) {
             // Dreamcast: como la GameCube, se toma la frecuencia de muestreo de video estándar (13.5 MHz, 858 muestras
             // por línea = 227.5 ciclos de color) para 640 puntos (supuesto: el reloj de la salida de tele del Dreamcast
             // no está publicado)
-            pclk = Wn * (13.5 / 640.0) / 3.579545; lineCyc = 227.5; frameStep = 0.5;
+            pclk = Wn * (13.5 / 640.0) / 3.579545; lineCyc = 227.5; frameStep = (gOldCrawl && Hn > 300) ? 0.75 : 0.5;
             dispAspect = 4.0 / 3.0;
         } else if (gSys == SYS_A26) {
             // Atari 2600: un punto del TIA dura un ciclo del reloj de color (3.579545 MHz) y una línea tiene 228 ciclos
@@ -650,7 +665,7 @@ static void updateChain() {
             // esos ciclos: 5.37, 7.16 o 10.74 MHz = 1.5, 2 o 3 × subportadora. Cuadro de 263 líneas (compilación 135,
             // revisión de beans: el bit 2 del registro de control del HuC6260 cambia entre 262 y 263 líneas, y la mayoría
             // de los juegos usa 263; MAME arranca en 263): la fase se invierte en cada cuadro. El núcleo no informa el bit.
-            pclk = Wn <= 300 ? 1.5 : Wn <= 400 ? 2.0 : 3.0; lineCyc = 227.5; frameStep = 0.5; dispAspect = 0;
+            pclk = Wn <= 300 ? 1.5 : Wn <= 400 ? 2.0 : 3.0; lineCyc = 227.5; frameStep = gOldCrawl ? 0.0 : 0.5; dispAspect = 0;   // de antes: 262 líneas
         } else if (gSys == SYS_32X) {
             // 32X: la imagen sigue los tiempos de la Mega Drive (la 32X mezcla su video con el RGB de la consola y lo pasa
             // por su propio codificador, un Rohm a medida sin hoja de datos)
@@ -662,7 +677,7 @@ static void updateChain() {
         } else if (gSys == SYS_VID) {
             // Ventana de Windows: como la salida de un reproductor de DVD, 704 muestras activas a 13.5 MHz (la frecuencia
             // de muestreo de video estándar: 858 por línea = 227.5 ciclos de color, fase invertida en cada línea), 480i, 4:3
-            pclk = Wn * (13.5 / 704.0) / 3.579545; lineCyc = 227.5; frameStep = 0.5;
+            pclk = Wn * (13.5 / 704.0) / 3.579545; lineCyc = 227.5; frameStep = (gOldCrawl && Hn > 300) ? 0.75 : 0.5;
             dispAspect = 4.0 / 3.0;
         } else if (gSys == SYS_NAO) {
             // Naomi a 31 kHz: se toman los tiempos de VGA (640 puntos a 25.175 MHz, línea de 31.78 µs); supuesto. RGB.
@@ -683,7 +698,7 @@ static void updateChain() {
         pclkMHz = pclk * 3.579545;
         gP.spc = (float)(spp * pclk);                     // muestras por ciclo de color (puede ser fraccionario)
         gP.lineStep = (float)fmod(lineCyc, 1.0); lineCycG = lineCyc;
-        gP.ilace = ilace ? 1.0f : 0.0f;
+        gP.ilace = ilace ? (gOldCrawl ? 2.0f : 1.0f) : 0.0f;   // 2: reptación de antes, segundo campo a +1 línea (beta 4)
         gP.cable = isArcadeSys(gSys) ? 2 : cfg.cable;      // el monitor de arcade solo tenía entrada RGB
         physLinesPerLine = ilace ? 0.5 : 1.0;
         if (pclk > 0) { gLineUs = lineCyc / 3.579545; gActUs = std::min(60.0, Wn / (pclk * 3.579545)); }   // para la cámara lenta
@@ -743,7 +758,7 @@ static void updateChain() {
     // avanza 525 × ciclos por línea (0.5 con 227.5: cuadros A y B a 0° y 180°). El contador cuenta campos: el avance
     // va cada 2. Antes: 0.75 por cuadro y el segundo campo a +1 línea (en 480i de la Super Nintendo, fase equivocada).
     if (!cfg.crawl || !isTV(gSys)) gP.framePhase = 0.0f;
-    else if (gP.ilace > 0.5f) gP.framePhase = (float)fmod((double)(gFrameCount >> 1) * fmod(525.0 * lineCycG, 1.0), 1.0);
+    else if (gP.ilace > 0.5f && !gOldCrawl) gP.framePhase = (float)fmod((double)(gFrameCount >> 1) * fmod(525.0 * lineCycG, 1.0), 1.0);
     else if (gSys == SYS_SNES) gP.framePhase = (gFrameCount & 1) ? (1.0f / 3.0f) : 0.0f;
     else if (gSys == SYS_NES) gP.framePhase = (gFrameCount & 1) ? (2.0f / 3.0f) : 0.0f;   // 8 pasos de reloj tras el cuadro impar
     else gP.framePhase = (float)fmod(gFrameCount * frameStep, 1.0);
@@ -1564,7 +1579,10 @@ static void drawReal() {
         // obturador de la cámara a esa velocidad); la ganancia solo amplifica para ver la cola, y se avisa en pantalla
         { double hz = gDispHz; if (hz < 30) hz = 60; f.sm3[0] = (float)std::max(0.01, gSmSpeed / hz); f.sm3[1] = (float)(ldexp(1.0, gSmExp) * smAutoGain()); }
     }
-    f.beamK = (float)gBeamK; f.beamSub = (float)gBeamSub; f.beamBack = (float)gBeamBack; f.gr2[3] = 0; grilleParams(f, tubeH, lu); f.gr2[1] = lu ? 1.0f : 0.0f; f.gr2[2] = cfg.spotMin;   // lupa: rejilla entera (ver grilleMask)
+    if (gBeamK > 0 && gBeamClk) { f.beamK = gBeamKf; f.beamSub = gBeamTs; f.beamBack = gBeamTe; memcpy(f.bcC, gBeamCc, 16); memcpy(f.bcP, gBeamCp, 16); }   // reloj propio: intervalo en cuadros
+    else if (gBeamK > 0) { float k = (float)gBeamK; f.beamK = k; f.beamSub = (gBeamSub - gBeamBack) / k; f.beamBack = (gBeamSub + 1) / k; }
+    else { f.beamK = 0; f.beamSub = 0; f.beamBack = 0; }
+    f.gr2[3] = 0; grilleParams(f, tubeH, lu); f.gr2[1] = lu ? 1.0f : 0.0f; f.gr2[2] = cfg.spotMin;   // lupa: rejilla entera (ver grilleMask)
     f.gainB = cfg.gain; f.prevOk = gPrevOk ? 1.0f : 0.0f; f.dimB = gBeamDim; f.ssF = (float)(gP.ssX > 1 ? gP.ssX : 1);
     tubeColorMatrix(cfg.color, f.cm); f.ovs = isTV(gSys) || (gSys == SYS_PC && gPcMon == 2) ? cfg.overscan : 0.0f; f.nesF = gSys == SYS_NES ? 1.0f : 0.0f;
     // desenfoque del ojo (solo con tubo de tele y sin píxeles crudos)

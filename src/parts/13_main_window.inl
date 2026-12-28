@@ -3,7 +3,7 @@
 
 // ============================================================ ventana principal
 enum { M_OPEN = 1, M_RESET, M_SAVE, M_LOAD, M_EXIT, M_COMP, M_SVID, M_RGB, M_RAW, M_SET, M_FULL, M_HELP, M_STATS, M_PADS, M_BEAM,
-       M_CONT, M_DISC, M_SHOT, M_SLOTUP, M_SLOTDN, M_SLOW, M_LANG_EN, M_LANG_ES, M_RF, M_RFQ0, M_RFQ1, M_RFQ2, M_RFQ3, M_FOLDERS, M_REC, M_SCR, M_EXPORT, M_EXPRES0, M_EXPRES1, M_EXPRES2, M_EXPRES3, M_CABLENEXT, M_CABLEPREV, M_CAPWIN, M_RECENT0 = 1000 };
+       M_CONT, M_DISC, M_SHOT, M_SLOTUP, M_SLOTDN, M_SLOW, M_LANG_EN, M_LANG_ES, M_RF, M_RFQ0, M_RFQ1, M_RFQ2, M_RFQ3, M_FOLDERS, M_REC, M_SCR, M_EXPORT, M_EXPRES0, M_EXPRES1, M_EXPRES2, M_EXPRES3, M_CABLENEXT, M_CABLEPREV, M_CAPWIN, M_CAPPLAY, M_CAPCROP, M_RECENT0 = 1000 };
 static WINDOWPLACEMENT gPrevPl{ sizeof(WINDOWPLACEMENT) };
 // Pantalla completa: el puntero se ve al moverlo y se esconde tras 2 s quieto, solo sobre la ventana del juego
 // (antes se ocultaba para todo el programa y no se podían usar los ajustes)
@@ -28,6 +28,46 @@ static void pickWindow() {
     DestroyMenu(m);
     if (id >= 100 && id < 100 + (int)v.size()) startCapture(v[id - 100].h, v[id - 100].title);
 }
+// Compilación 167: jugar la ventana capturada. El teclado, el mando y el ratón van a la ventana que tiene el foco, y
+// muchos juegos ignoran la entrada (o se pausan) cuando no lo tienen. Así que la tele se queda encima de todo
+// (HWND_TOPMOST) sin poder tomar el foco (WS_EX_NOACTIVATE), y el foco vuelve al juego, que queda tapado debajo; la
+// captura de ventanas de Windows sigue funcionando con la ventana tapada. Como la tele ya no recibe teclas, la salida
+// es un atajo global (RegisterHotKey): Ctrl+Alt+F11. También se sale si la tele toma el foco (Alt+Tab, un clic en la
+// barra de tareas), si la ventana capturada se cierra o al cargar otra cosa.
+// Límites: el juego tiene que estar en ventana o en ventana sin bordes (la pantalla completa exclusiva no se puede
+// capturar ni tapar), y el ratón llega a la ventana real del juego, que no coincide con la imagen de la tele.
+static const int HK_PASS = 0x5250;
+static bool gPassThru = false;
+static void passThruOff(bool activate) {
+    if (!gPassThru) return;
+    gPassThru = false;
+    UnregisterHotKey(gWnd, HK_PASS);
+    SetWindowLongW(gWnd, GWL_EXSTYLE, GetWindowLongW(gWnd, GWL_EXSTYLE) & ~WS_EX_NOACTIVATE);
+    SetWindowPos(gWnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    if (activate) SetForegroundWindow(gWnd);
+    logf("Jugar la ventana: terminado\n");
+    static std::wstring msg; msg = T(L"Retro Perceptual tiene el control otra vez");
+    gMsg = msg; gMsgUntil = GetTickCount() + 2500; setTitle(msg.c_str());
+    if (gMenu) CheckMenuItem(gMenu, M_CAPPLAY, MF_UNCHECKED);
+}
+static void passThruOn() {
+    if (gPassThru || gSys != SYS_VID || !gLoaded || !IsWindow(gCapHwnd)) return;
+    if (!RegisterHotKey(gWnd, HK_PASS, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_F11)) {
+        logf("Jugar la ventana: Ctrl+Alt+F11 ocupado (error %lu)\n", GetLastError());
+        MessageBoxW(gWnd, T(L"No se pudo reservar Ctrl+Alt+F11 (otro programa lo usa), así que no se le dio el control a la ventana."), APPNAME, MB_ICONWARNING);
+        return;
+    }
+    gPassThru = true;
+    mouseCapture(false); releaseAllKeys();
+    SetWindowLongW(gWnd, GWL_EXSTYLE, GetWindowLongW(gWnd, GWL_EXSTYLE) | WS_EX_NOACTIVATE);
+    SetWindowPos(gWnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    if (IsIconic(gCapHwnd)) ShowWindow(gCapHwnd, SW_RESTORE);
+    SetForegroundWindow(gCapHwnd);
+    logf("Jugar la ventana: \"%s\" tiene el foco, la tele queda encima\n", toUtf8(gCapTitle).c_str());
+    static std::wstring msg; msg = T(L"El juego tiene el control y la tele queda encima. Ctrl+Alt+F11 se lo devuelve a Retro Perceptual.");
+    gMsg = msg; gMsgUntil = GetTickCount() + 6000; setTitle(msg.c_str());
+    if (gMenu) CheckMenuItem(gMenu, M_CAPPLAY, MF_CHECKED);
+}
 static void updateMenu() {
     {   int cur = cfg.rf ? M_RF : (cfg.cable <= 2 ? M_COMP + cfg.cable : -1);
         for (int i : { (int)M_COMP, (int)M_SVID, (int)M_RGB, (int)M_RF }) {
@@ -37,6 +77,9 @@ static void updateMenu() {
             CheckMenuItem(gMenu, M_RFQ0 + q, cfg.rfq == q ? MF_CHECKED : MF_UNCHECKED);
             EnableMenuItem(gMenu, M_RFQ0 + q, (gSys != SYS_PC && !isArcadeSys(gSys) && cfg.rf) ? MF_ENABLED : MF_GRAYED); } }
     CheckMenuItem(gMenu, M_RAW, gRaw ? MF_CHECKED : MF_UNCHECKED);
+    EnableMenuItem(gMenu, M_CAPPLAY, (gSys == SYS_VID && gLoaded) ? MF_ENABLED : MF_GRAYED);
+    CheckMenuItem(gMenu, M_CAPPLAY, gPassThru ? MF_CHECKED : MF_UNCHECKED);
+    CheckMenuItem(gMenu, M_CAPCROP, gCapCrop ? MF_CHECKED : MF_UNCHECKED);
     CheckMenuItem(gMenu, M_REC, gRecOn ? MF_CHECKED : MF_UNCHECKED);
     CheckMenuItem(gMenu, M_SCR, gScrOn ? MF_CHECKED : MF_UNCHECKED);
     for (int r = 0; r < 4; r++) CheckMenuItem(gMenu, M_EXPRES0 + r, gExpRes == r ? MF_CHECKED : MF_UNCHECKED);
@@ -105,6 +148,8 @@ static void command(int id) {
     case M_SLOTDN: changeSlot(-1); break;
     case M_OPEN: openDialog(); break;
     case M_CAPWIN: pickWindow(); break;
+    case M_CAPPLAY: if (gPassThru) passThruOff(true); else passThruOn(); break;
+    case M_CAPCROP: gCapCrop = !gCapCrop; if (!gCapCrop) { gCropF[0] = gCropF[1] = 0; gCropF[2] = gCropF[3] = 1; } updateMenu(); break;
     case M_FOLDERS: showFolders(); break;
     case M_RESET: if (gLoaded) { emuSync(); emuCall([] { core.reset(); }); setTitle(L"reiniciado"); } break;
     case M_SAVE: saveState(); break;
@@ -166,7 +211,7 @@ static double dwmHz() {
 // un minuto al salir de la cámara lenta, y siempre que se pierda más del 10 % de los refrescos.
 static DWORD gDiagUntil = 0; static int gDiagLines = 0;
 static double gTWait = 0, gTProc = 0, gTDraw = 0, gTPres = 0; static int gNProc = 0;
-static int gMissN = 0;   // refrescos perdidos desde que arrancó el programa
+static int gMissN = 0; static long gVrrEv = 0;   // refrescos alargados en una fracción (señal de frecuencia variable)   // refrescos perdidos desde que arrancó el programa
 // Menús y ventanas propias (F3, mandos, abrir juego, la barra de menús) frenan el bucle o hacen que Windows deje de
 // presentar directo unos instantes: eso no es un refresco perdido del monitor. Hasta este momento no se cuentan
 // (compilación 131: antes soltaban F8 como si fuera G-SYNC y no volvía a engancharse).
@@ -345,7 +390,7 @@ static bool hotkey(WPARAM vk) {
     case VK_F12: command(M_SHOT); return true;   // Ctrl+F12 (grabar) se atiende arriba
     case 'R': if (ctrl) { command(M_CONT); return true; } return false;
     case 'D': if (ctrl) { command(M_DISC); return true; } return false;
-    case VK_F11: toggleFull(); return true;
+    case VK_F11: if (ctrl && alt && gSys == SYS_VID) { passThruOn(); return true; } toggleFull(); return true;
     case VK_ESCAPE: if (gFull) { toggleFull(); return true; } return dos ? true : false;
     case 'O': if (ctrl) { command(M_OPEN); return true; } return false;
     case 'M': if (dos) { mouseCapture(false); setTitle(); return true; } return false;
@@ -361,6 +406,9 @@ static LRESULT CALLBACK wndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         break;
     case WM_SIZE: if (swap && w != SIZE_MINIMIZED) resizeSwap(); return 0;
     case WM_COMMAND: command(LOWORD(w)); return 0;
+    case WM_HOTKEY: if ((int)w == HK_PASS) { passThruOff(true); return 0; } break;
+    case WM_APP + 21: passThruOff(false); return 0;   // la ventana capturada se cerró
+    case WM_ACTIVATE: if (gPassThru && LOWORD(w) != WA_INACTIVE) passThruOff(false); break;   // Alt+Tab o un clic en la barra: vuelve el control
     case WM_DROPFILES: {
         wchar_t f[MAX_PATH]; if (DragQueryFileW((HDROP)w, 0, f, MAX_PATH)) loadGame(f);
         DragFinish((HDROP)w); return 0;
@@ -469,6 +517,8 @@ static void buildMenu() {
     HMENU mf = CreatePopupMenu(), mc = CreatePopupMenu(), mi = CreatePopupMenu(), mh = CreatePopupMenu();
     AppendMenuW(mf, MF_STRING, M_OPEN, T(L"Abrir juego…\tCtrl+O"));
     AppendMenuW(mf, MF_STRING, M_CAPWIN, T(L"Pasar una ventana por la tele…"));
+    AppendMenuW(mf, MF_STRING, M_CAPPLAY, T(L"Dejarle el control a la ventana (para jugar)\tCtrl+Alt+F11"));
+    AppendMenuW(mf, MF_STRING, M_CAPCROP, T(L"Recortar los bordes negros de la ventana"));
     AppendMenuW(mf, MF_STRING, M_FOLDERS, T(L"Carpetas de juegos y BIOS…"));
     gRecentMenu = CreatePopupMenu(); if (gRecent.empty()) loadRecents(); rebuildRecentMenu();
     AppendMenuW(mf, MF_POPUP, (UINT_PTR)gRecentMenu, T(L"Juegos recientes"));
@@ -602,6 +652,96 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR, int show) {
     // K refrescos: así se puede simular el barrido del haz. Cada ~1000 cuadros se añade un refresco
     // para que el patrón cambie de paridad (evita la retención de imagen en LCD con K par).
     int lockK = 0, sub = 0, subLen = 0; long period = 0; int lostRef = 0; int gMissLog = 0;
+    // F8 con reloj propio (compilación 149): el reloj del haz manda. Corre al ritmo exacto de la consola (en cuadros) y la
+    // emulación sigue al haz: el cuadro siguiente se emula justo cuando el haz lo va a necesitar.
+    double clkHz = 0, clkFps = 0; bool clkWant = false, clkOn = false;
+    double clkAnchor = 0, clkGrid = 0, clkV0 = 0, clkLastBe = 0, clkR = 0, clkS = 0; long clkSeq = 0, clkClip = 0;
+    // Compilación 153: cuántas vueltas tarda en llegar un cuadro pedido (1 sin hilo, 2 con el hilo y un núcleo rápido,
+    // 3 o más con uno lento como la PS1 con adelanto: 7 a 8 ms). Se mide y el pedido se adelanta lo que haga falta;
+    // con la anticipación fija de la 152, Doom esperaba al cuadro en casi cada uno (14292 esperas, parpadeos)
+    long clkReqN = -1; int clkLag = 1, clkLagOk = 0;
+    // compilación 154: la anticipación es la mayor de las últimas 60 llegadas sin contar las 2 más lentas: un cuadro
+    // lento suelto (un pico del núcleo de 30 ms) ya no la sube a 8 vueltas por 10 s (registro de la 153)
+    int clkLagHist[60] = {}; int clkLagI = 0, clkLagN = 0;
+    // compilación 156: si el juego está a menos del 0.3 % de un divisor del monitor (Doom PS1: 59.826 en 240 Hz, 4.011
+    // refrescos por cuadro), el reloj del haz va a ese divisor exacto (60.000): cada fila se enciende siempre cada 4
+    // refrescos. Con 4.011 las filas del borde entre franjas quedaban a veces a 3 o a 5 y se veía una línea que camina
+    // (registro de la 155, con y sin franjas enteras). El juego corre lo mismo que con el ritmo enganchado (+0.29 % en
+    // Doom) y el sonido lo absorbe con su corrección de ±0.5 %. Fuera de ese margen sigue a la velocidad exacta.
+    int clkK = 0; double clkHzI = 0;
+    // compilación 157: con la relación entera el haz cuenta refrescos (como el F8 normal) en vez de medir tiempo: medido
+    // con la hora y una frecuencia leída una vez, un 0.01 % de diferencia con la real hacía subir despacio los límites
+    // entre franjas (prueba de la 156). clkVn: vblanks contados; clkAn: refresco en que el haz empezó el cuadro 0
+    double clkVn = 0, clkAn = 0, clkVprev = 0;
+    // compilación 158: Windows da a veces una lectura suelta de la frecuencia (241.7 o 238.9 Hz en el registro de la 157) y
+    // el reloj soltaba la relación entera y la retomaba enseguida: el haz se movía y se veía un parpadeo. Ahora, como el
+    // ritmo enganchado, se suelta (o cambia de frecuencia) solo tras 3 s seguidos fuera de rango.
+    DWORD clkIntBadT = 0, clkHzBadT = 0;
+    // tras un reinicio (un parón: abrir un menú o cambiar de ventana a pantalla completa congela unos 130 ms) se pide con
+    // una vuelta más de anticipación durante 2 s: el núcleo y la tarjeta tardan más los primeros cuadros
+    DWORD clkBoostUntil = 0; double clkTwPrev = 0;
+    // Etapa 2, cuenta de exposición (compilación 159): cada presentación guarda la hora de la llamada y el intervalo del haz
+    // que muestra. Cuando Windows informa un refresco perdido, la imagen repetida es la última presentada antes del vblank
+    // anterior al hueco (la hora la da SyncQPCTime). Su intervalo se descuenta en el cuadro siguiente que el haz no empezó.
+    struct ClkShot { LONGLONG q; double a, b; }; ClkShot clkShots[16] = {}; int clkShotI = 0;
+    struct ClkComp { double a, b; float n; long fc; }; ClkComp clkComp[4] = {}; int clkCompN = 0; long clkCompLastFc = -1, clkCompDone = 0;
+    double clkDrawA = 0, clkDrawB = 0; bool clkDrawn = false;
+    // Compilación 161, F8 con G-SYNC o FreeSync (prueba): con frecuencia variable cada refresco dura lo que hay entre dos
+    // presentaciones, así que el programa marca el ritmo: presenta sin sincronía (DXGI_PRESENT_ALLOW_TEARING, lo que pide
+    // Microsoft para la frecuencia variable) a horas exactas, con un número entero de refrescos por cuadro que quepa con
+    // margen bajo el máximo del monitor (3 % abajo: 240 Hz → 3 por cuadro, 180.3 Hz; 144 o 165 Hz → 2, 120 Hz). En la 160 se
+    // presentaba «en cuanto se podía» (vueltas de 1.5 a 5.4 ms) y a 4 × 60.1 = 240.4 Hz, por encima del máximo: cada franja
+    // duraba distinto y el parpadeo era intenso. Si en 2.5 s las estadísticas no muestran imágenes que duran el período
+    // elegido (G-SYNC apagado: con frecuencia fija se verían cortes), se vuelve a la frecuencia fija.
+    bool vrrPace = false, vrrLastFull = false, vrrLastOpt = false; int vrrState = 0, vrrK = 0;   // estado: 0 comprobando, 1 confirmada, 2 no hay
+    double vrrT = 0, vrrP = 0, vrrDelta = 0; long vrrLate = 0, vrrFit = 0, vrrN = 0, vrrResched = 0; DWORD vrrT0 = 0;
+    // compilación 162: en la 161 la comprobación por estadísticas falló (6 y 7 de 120) aunque Windows informaba que el
+    // monitor iba a 181.4 Hz, casi el ritmo pedido (180.3): con frecuencia variable SyncQPCTime no es la hora de cada
+    // imagen. Ahora también se mira la frecuencia que informa Windows (DwmGetCompositionTimingInfo), y el máximo del
+    // monitor se toma del modo de pantalla (esa lectura sigue al ritmo y no sirve como máximo)
+    long vrrB[4] = {}, vrrNear1 = 0; double vrrSum = 0; int vrrDwmOk = 0, vrrDwmN = 0; double vrrDwmLast = 0;
+    auto modeHz = [&]() -> double { MONITORINFOEXW mi{}; mi.cbSize = sizeof(mi); DEVMODEW dm{}; dm.dmSize = sizeof(dm);
+        if (GetMonitorInfoW(MonitorFromWindow(gWnd, MONITOR_DEFAULTTONEAREST), (MONITORINFO*)&mi) && EnumDisplaySettingsW(mi.szDevice, ENUM_CURRENT_SETTINGS, &dm) && dm.dmDisplayFrequency > 1) return (double)dm.dmDisplayFrequency;
+        return 0; };
+    HANDLE vrrTimer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+    if (!vrrTimer) vrrTimer = CreateWaitableTimerW(nullptr, TRUE, nullptr);
+    // Compilación 166, contra la retención de imagen de los LCD: el panel invierte la polaridad en cada refresco; con K par
+    // cada fila se enciende siempre en refrescos del mismo signo y el cristal acumula carga (siluetas que quedaban en la
+    // pantalla de prueba tras usar F8 con 4 refrescos exactos, desde la 156). Cada ANTIRET cuadros, uno dura K+1 refrescos
+    // con la misma potencia de luz (como el F8 normal antes de la versión 86): la fila pasa a encenderse con el otro signo.
+    // Con K impar no hace falta. Costo: el juego un 1/(ANTIRET·K) más lento (0.17 % con K = 4), que el sonido absorbe.
+    const int ANTIRET = 150;
+    auto clkRef2F = [&](double r, int K) {   // refrescos desde el origen del haz → cuadros
+        if (K % 2) return r / K;
+        double C = (double)ANTIRET * K + 1, cyc = floor(r / C), rr = r - cyc * C, a = (double)(ANTIRET - 1) * K;
+        return cyc * ANTIRET + (rr < a ? rr / K : (ANTIRET - 1) + (rr - a) / (K + 1)); };
+    auto clkF2Ref = [&](double f, int K) {   // y al revés
+        if (K % 2) return f * K;
+        double cyc = floor(f / ANTIRET), ff = f - cyc * ANTIRET;
+        return cyc * ((double)ANTIRET * K + 1) + (ff < ANTIRET - 1 ? ff * K : (ANTIRET - 1) * K + (ff - (ANTIRET - 1)) * (K + 1)); };
+    auto clkPos = [&](double x, double Tr) { return clkK ? clkRef2F(clkVn + x - clkAn, clkK) : (clkV0 + x * Tr - clkAnchor) * clkFps; };
+    auto clkArrive = [&]() {
+        if (gSlotSeq == clkSeq) return;
+        clkS += (double)(gSlotSeq - clkSeq); clkSeq = gSlotSeq; if (clkS > clkR) clkS = clkR;
+        if (clkReqN >= 0) {
+            int d = std::clamp((int)(gPresN - clkReqN), 1, 8); clkReqN = -1;
+            clkLagHist[clkLagI] = d; clkLagI = (clkLagI + 1) % 60; if (clkLagN < 60) clkLagN++;
+            int a = 0, b = 0, c = 0;   // las tres mayores
+            for (int i = 0; i < clkLagN; i++) { int v = clkLagHist[i]; if (v > a) { c = b; b = a; a = v; } else if (v > b) { c = b; b = v; } else if (v > c) c = v; }
+            // compilación 155: sube con la tercera mayor de las últimas 60 (un pico suelto no la sube), pero baja solo si
+            // en 3 s seguidos ninguna llegada tardó lo de ahora. En la 154 bajaba de 4 a 3 en cuanto pasaban los picos,
+            // el siguiente cuadro de 4 vueltas llegaba tarde y el haz esperaba: un parpadeo suelto
+            // compilación 156: con la tercera mayor, las 2 llegadas más lentas de cada 60 hacían esperar al haz (7 a 24
+            // esperas cada 10 s con Doom, registro de la 155): ahora manda la más lenta, con un tope de 6 vueltas (25 ms)
+            // para que un pico suelto del núcleo no dispare el retraso
+            (void)b; (void)c; int want = std::min(a, 6);
+            if (want > clkLag) {
+                static DWORD lgL = 0; if (GetTickCount() - lgL > 5000) { lgL = GetTickCount(); logf("F8 con reloj propio: el cuadro tarda %d vueltas en llegar; se pide antes\n", want); }
+                clkLag = want; clkLagOk = 0;
+            } else if (std::min(a, 6) < clkLag) { if (++clkLagOk >= 180) { clkLag--; clkLagOk = 0; } }
+            else clkLagOk = 0;
+        }
+    };
     double sysHz = dwmHz(); DWORD lastHzCheck = GetTickCount(); int badBeat = 0; if (sysHz > 1) gDispHz = sysHz;
     // Frecuencia REAL de presentación, contada en ventanas de 2 s: es la que marca la velocidad del juego
     // cuando está enganchado, así que el enganche se decide con ella y no con la nominal de Windows.
@@ -615,7 +755,16 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR, int show) {
             if (msg.message == WM_QUIT) goto done;
             TranslateMessage(&msg); DispatchMessageW(&msg);
         }
-        { double w0 = qpcMs(); if (gLatWait) WaitForSingleObjectEx(gLatWait, 100, TRUE); gTWait += qpcMs() - w0; gTrCur = {}; gTrCur.pid = gPresN; gGpuRing[gPresN & 31] = -1; gTrCur.t = w0; gTrCur.wait = qpcMs() - w0; }   // hay lugar en la cola: emular y leer la entrada ahora
+        static double tWaitEnd = 0;
+        { double w0 = qpcMs(); if (gLatWait) WaitForSingleObjectEx(gLatWait, 100, TRUE); tWaitEnd = now();
+          if (vrrPace) {   // ritmo propio: se espera hasta la hora planeada (temporizador y, el último milisegundo, espera activa)
+              double rem = vrrT - now();
+              if (rem > 0.0015 && vrrTimer) { LARGE_INTEGER due; due.QuadPart = -(LONGLONG)((rem - 0.0012) * 1e7); if (SetWaitableTimer(vrrTimer, &due, 0, nullptr, nullptr, FALSE)) WaitForSingleObject(vrrTimer, 50); }
+              while (now() < vrrT) YieldProcessor();
+              double tn = now(); vrrDelta = tn - vrrT;
+              if (vrrDelta > vrrP) { vrrT = tn; vrrDelta = 0; vrrResched++; }   // muy tarde (un parón): se replanea desde ahora
+              tWaitEnd = vrrT; vrrT += vrrP;
+          } gTWait += qpcMs() - w0; gTrCur = {}; gTrCur.pid = gPresN; gGpuRing[gPresN & 31] = -1; gTrCur.t = w0; gTrCur.wait = qpcMs() - w0; }   // hay lugar en la cola: emular y leer la entrada ahora
         padsEvents();
         gRunAhead = (cfg.ahead > 0 && gLoaded && !gHwCore && gSys != SYS_PC && gSys != SYS_N64 && gSys != SYS_PS2 && !gRaFail) ? cfg.ahead : 0;
         if (gRunAhead > 0 && !gSecondTried) { emuSync(); ensureSecond(); }
@@ -648,6 +797,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR, int show) {
         }
         if (IsIconic(gWnd)) { Sleep(20); anchor = now(); done = 0; continue; }
         if (gLoaded) {
+            clkWant = false;   // se decide de nuevo en cada vuelta (solo en el ritmo de tiempo real)
             double fps = gAv.timing.fps > 0 ? gAv.timing.fps : 60.0;
             if (GetTickCount() - lastHzCheck > 1000) { sysHz = dwmHz(); lastHzCheck = GetTickCount(); if (sysHz > 1) gDispHz = sysHz; }
             double meas = 1.0 / emaDt;
@@ -670,8 +820,9 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR, int show) {
             // Engancharse al refresco solo hace falta para la simulación del barrido del haz. Sin ella se va siempre
             // a tiempo real: un refresco perdido mientras está enganchado retrasa el juego y vacía el sonido (los
             // chasquidos de PS1 de la versión 36.1 caían justo en esos cambios).
-            if (!locked && cfg.beam && K >= 2 && K <= 8 && off < 0.003 && GetTickCount() >= relockAt) {
+            if (!locked && cfg.beam && !gBeamClock && K >= 2 && K <= 8 && off < 0.003 && GetTickCount() >= relockAt) {
                 locked = true; lockK = K; sub = 0; subLen = K; period = 0;
+                if (K % 2 == 0) logf("Ritmo: contra la retención de imagen, un cuadro de %d refrescos cada %d\n", K + 1, ANTIRET);
                 // Sin enganche se pierde un refresco por cuadro (180 de 240) y eso dejaba el barrido en pausa los 2 s
                 // siguientes al enganche: tardaba en verse y parpadeaba al entrar (registro de la 86). Se empieza limpio.
                 badBeat = 0; gLockT = GetTickCount();
@@ -684,6 +835,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR, int show) {
             bool hzBad = locked && (off > 0.0045 || K != lockK);
             if (!hzBad) hzBadSince = 0; else if (!hzBadSince) hzBadSince = GetTickCount();
             bool hzGone = hzBad && GetTickCount() - hzBadSince >= 3000;
+            if (locked && gBeamClock) { locked = false; lockK = 0; hzBadSince = 0; logf("Ritmo: se suelta el enganche: F8 con reloj propio\n"); }
             if (locked && (hzGone || !cfg.beam || storm)) {
                 logf("Ritmo: se suelta el enganche por %s (monitor %.2f Hz, K %d de %d, desvío %.4f)\n",
                      storm ? "refrescos perdidos" : !cfg.beam ? "F8 apagado" : "frecuencia fuera de rango", hzL, K, lockK, off);
@@ -720,7 +872,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR, int show) {
                 for (int i = 0; i < lostRef && locked; i++) {
                     if (sub == startAt) hitStart = true;
                     if (sub == subLen - 1) hitProc = true;
-                    if (++sub >= subLen) { sub = 0; period++; subLen = lockK; }   // sin el refresco extra de cada minuto (versión 86, sospechoso de los parpadeos)
+                    if (++sub >= subLen) { sub = 0; period++; subLen = (lockK % 2 == 0 && period % ANTIRET == ANTIRET - 1) ? lockK + 1 : lockK; }   // compilación 166: vuelve el refresco extra contra la retención (ver ANTIRET)
                     if (sub == 0) hitZero = true;
                     startAt = gThreaded ? std::max(0, subLen - 2) : subLen - 1;
                 }
@@ -750,7 +902,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR, int show) {
                 bool beamWanted = cfg.beam && lockK >= 2 && !gRaw;
                 gBeamK = (beamWanted && steady) ? subLen : 0; gBeamSub = sub; gBeamBack = std::min(backN, sub);
                 gBeamDim = (beamWanted && !steady) ? cfg.gain : 1.0f;
-                if (++sub >= subLen) { sub = 0; period++; subLen = lockK; }   // sin el refresco extra de cada minuto (versión 86, sospechoso de los parpadeos)
+                if (++sub >= subLen) { sub = 0; period++; subLen = (lockK % 2 == 0 && period % ANTIRET == ANTIRET - 1) ? lockK + 1 : lockK; }   // compilación 166: vuelve el refresco extra contra la retención (ver ANTIRET)
                 if (deferOk) { if (gThreaded) gDeferStart = runs; else gDeferRuns = runs; runs = 0; }
             }
             else {
@@ -759,6 +911,86 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR, int show) {
                 if (runs > 4 || runs < -2) { anchor = now(); done = 0; runs = 1; } // tras un parón, se resincroniza sin acelerar
                 if (runs < 0) runs = 0;
                 gBeamK = 0; gBeamDim = 1.0f; gBeamBack = 0;
+                // F8 con reloj propio (compilación 149): el haz lleva su propio reloj y la emulación lo sigue
+                clkHz = hzL; clkFps = fps; clkWant = cfg.beam && gBeamClock && !gRaw && hzL / fps >= 1.6 && !gSlowMo && !gPaused;
+                {   // F8 con G-SYNC o FreeSync (compilación 161): se decide aquí y vale desde la vuelta siguiente
+                    bool vw = clkWant && gBeamVrr && gFull && gTearOk && sysHz > 1 && fps > 1;
+                    if (gFull != vrrLastFull || gBeamVrr != vrrLastOpt) { vrrState = 0; vrrLastFull = gFull; vrrLastOpt = gBeamVrr; }
+                    static double maxHz = 0; static DWORD maxT = 0;
+                    if (!maxHz || GetTickCount() - maxT > 2000) { double m = modeHz(); maxHz = m > 1 ? m : sysHz; maxT = GetTickCount(); }
+                    int Kv = fps > 1 ? (int)floor(maxHz * 0.97 / fps) : 0;
+                    if (vw && vrrState != 2 && Kv >= 2) {
+                        if (!vrrPace) {
+                            vrrPace = true; vrrK = Kv; vrrP = 1.0 / (Kv * fps); vrrT = now() + vrrP; vrrT0 = GetTickCount(); vrrFit = vrrN = 0; vrrSum = 0; for (auto& b : vrrB) b = 0; vrrNear1 = 0; vrrDwmOk = vrrDwmN = 0; vrrDwmLast = 0;
+                            clkOn = false; clkK = 0; clkGrid = 0;   // el haz vuelve a empezar con el ritmo nuevo
+                            logf("F8 con G-SYNC o FreeSync: ritmo propio a %.2f Hz (%d refrescos por cuadro, monitor hasta %.0f Hz, juego a su velocidad exacta); comprobando la frecuencia variable\n", Kv * fps, Kv, maxHz);
+                        }
+                    } else if (vrrPace) {
+                        vrrPace = false; clkOn = false; clkK = 0; clkGrid = 0;
+                        logf("F8 con G-SYNC o FreeSync: vuelve a la frecuencia fija\n");
+                    }
+                }
+                if (clkWant) {
+                    if (vrrPace) { clkK = vrrK; clkHzI = vrrK * fps; clkFps = fps; clkHz = clkHzI; }
+                    else {   // relación entera (compilación 156); se suelta con margen (0.45 %), como el ritmo enganchado
+                        int Ki = (int)floor(hzL / fps + 0.5); double offI = Ki >= 2 ? fabs(hzL / (Ki * fps) - 1.0) : 1.0;
+                        bool wantInt = Ki >= 2 && Ki <= 8 && offI < (clkK == Ki ? 0.0045 : 0.003);
+                        DWORD tk = GetTickCount();
+                        if (clkK && !wantInt) { if (!clkIntBadT) clkIntBadT = tk; if (tk - clkIntBadT < 3000) wantInt = true, Ki = clkK; } else clkIntBadT = 0;
+                        bool hzMoved = clkK == Ki && fabs(hzL / clkHzI - 1.0) > 0.0005;
+                        if (hzMoved) { if (!clkHzBadT) clkHzBadT = tk; if (tk - clkHzBadT < 3000) hzMoved = false; } else clkHzBadT = 0;
+                        if (wantInt && (clkK != Ki || hzMoved)) {
+                            clkHzBadT = 0;
+                            if (clkK != Ki && clkOn) { double pos = clkPos(0, 1.0 / clkHz); clkAn = clkVn - clkF2Ref(pos, Ki); }   // el haz sigue donde iba
+                            if (clkK != Ki) logf("F8 con reloj propio: %d refrescos por cuadro exactos (juego a %.3f en vez de %.3f, %+.2f %%)\n", Ki, hzL / Ki, fps, (hzL / (Ki * fps) - 1.0) * 100);
+                            clkK = Ki; clkHzI = hzL;
+                        } else if (!wantInt && clkK) { double pos = clkPos(0, 0); clkK = 0; clkIntBadT = 0; clkAnchor = clkV0 - pos / fps; logf("F8 con reloj propio: el juego vuelve a su velocidad exacta (%.3f refrescos por cuadro durante 3 s)\n", hzL / fps); }
+                        clkFps = clkK ? clkHzI / clkK : fps;
+                        if (clkK) clkHz = clkHzI;   // la misma frecuencia para la rejilla y para el haz: K exacto en el sombreador
+                    }
+                    double Tr = 1.0 / clkHz;
+                    double tw = gLatWait ? tWaitEnd : now();
+                    // rejilla de vblanks: la espera termina justo después de uno; se redondea a la rejilla y se corrige despacio
+                    if (!clkOn || clkGrid <= 0) clkGrid = tw;
+                    double n = floor((tw - clkGrid) / Tr + 0.5), V0 = clkGrid + n * Tr;
+                    // fuera de la rejilla: se rehace en este vblank. Compilación 151: antes se rehacía la rejilla pero se le
+                    // sumaban los n refrescos de la vieja, y el vblank saltaba segundos hacia adelante: el haz se reiniciaba
+                    // y luego quedaba muy por detrás, sin pedir cuadros (el juego a 0 cuadros por segundo, registro de la 150)
+                    if (fabs(tw - V0) < 0.25 * Tr) { clkGrid += (tw - V0) * 0.02; clkV0 = clkGrid + n * Tr; }
+                    else { clkGrid = tw; clkV0 = tw; }
+                    if (n > 1e6) { clkGrid = clkV0; }
+                    if (clkOn) { double st = floor((clkV0 - clkVprev) / Tr + 0.5); if (st > 0) clkVn += st; }
+                    clkVprev = clkV0;   // la rejilla no se aleja: se renueva cada tanto con el vblank actual
+                    if (!clkOn) {   // el haz arranca en lo alto del cuadro que se está mostrando
+                        clkOn = true; clkCompN = 0; clkCompLastFc = -1; clkCompDone = 0; for (auto& x : clkShots) x = {}; clkIntBadT = 0; clkHzBadT = 0; clkTwPrev = 0; clkBoostUntil = 0; clkR = 0; clkS = 0; clkSeq = gSlotSeq; clkClip = 0; clkReqN = -1; clkLag = 1; clkLagOk = 0; clkLagI = 0; clkLagN = 0; gLockT = GetTickCount();
+                        clkAnchor = clkV0 + Tr; clkVn = 0; clkAn = 1; clkLastBe = 0;
+                        logf("F8 con reloj propio: %.3f refrescos por cuadro (monitor %.2f Hz, juego %.3f)%s\n", hzL / clkFps, hzL, fps, clkK && clkK % 2 == 0 ? "; contra la retención de imagen, un cuadro de K+1 refrescos cada 150" : "");
+                    }
+                    // Como con el ritmo enganchado, la emulación y la cadena van DESPUÉS de presentar (compilación 150): antes
+                    // de presentar no cabían en el refresco y se perdía uno por cuadro (180 presentaciones de 240). El cuadro
+                    // pedido ahora se dibuja desde la vuelta siguiente (con el hilo aparte, desde la otra): se pide cuando el
+                    // haz vaya a entrar en él durante lo que mostrará ese refresco
+                    // Compilación 152: si un pedido se perdió (por ejemplo al pasar la emulación al hilo aparte), el haz quedaba
+                    // un cuadro por delante de lo que había llegado y esperaba en casi cada refresco (19949 esperas en una
+                    // sesión de la 151). Sin nada pendiente, lo pedido se iguala a lo que llegó.
+                    clkArrive();
+                    if (clkR > clkS && !gEmuBusy && !gDeferJob && gDeferStart == 0 && gDeferRuns == 0 && gPendingRuns == 0) clkR = clkS;
+                    bool deferOk = !coreOnWorker();
+                    double gapMs = clkTwPrev > 0 ? (tw - clkTwPrev) * 1000 : 0; clkTwPrev = tw;   // lo que duró la vuelta anterior
+                    int ahead = 2 + std::max(clkLag, deferOk ? (gThreaded ? 2 : 1) : 1) + (GetTickCount() < clkBoostUntil ? 1 : 0);
+                    double need = clkPos(ahead, Tr);
+                    if (need > clkR + 3 || need < clkR - 2) {   // tras un parón (o un salto del reloj): el haz vuelve a empezar en el cuadro siguiente
+                        clkAnchor = clkV0 + ahead * Tr - (clkR + 1) / clkFps; clkAn = clkVn + ahead - (clkK ? clkF2Ref(clkR + 1, clkK) : clkR + 1); clkLastBe = std::max(clkLastBe, clkS);
+                        static DWORD lgR = 0; if (GetTickCount() - lgR > 2000) { lgR = GetTickCount(); logf("F8 con reloj propio: el haz se reinicia (iba %.2f cuadros %s; %s)\n", fabs(need - clkR - 1), need > clkR ? "atrasado" : "adelantado", gapMs > 3 * Tr * 1000 ? "tras un parón del programa" : (clkS < clkR ? "esperaba un cuadro pedido" : "sin parón ni cuadro pendiente")); }
+                        if (gapMs > 3 * Tr * 1000) clkBoostUntil = GetTickCount() + 2000;
+                        need = clkR + 1;
+                    }
+                    runs = need >= clkR + 1 ? 1 : 0;
+                    if (deferOk && gThreaded && (gDeferJob || gEmuBusy)) runs = 0;   // el cuadro anterior todavía no termina: se pide en la vuelta siguiente
+                    if (runs) { clkR += 1; clkReqN = gPresN; }
+                    anchor = now(); done = 0;   // el reloj de tiempo real queda listo por si se apaga el reloj propio
+                    if (deferOk) { if (gThreaded) gDeferStart = runs; else gDeferRuns = runs; runs = 0; }
+                }
             }
             // ¿el núcleo cabe en un refresco? si no, se emula en el hilo aparte (nunca en DOS: su teclado
             // y su ratón entran desde la ventana, en este hilo)
@@ -773,6 +1005,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR, int show) {
             // del núcleo más largo que de costumbre, por ejemplo al abrir un menú), se presenta otra vez la imagen
             // anterior y se mira de nuevo en el refresco siguiente. Los cuadros que tocaban quedan pendientes.
             // cámara lenta: la consola avanza un cuadro cada vez que el barrido termina un campo; sin barrido normal
+            if (gSlowMo || gPaused) clkWant = false;
             if (gSlowMo) { runs = std::min(gSmRuns, 2); gSmRuns = 0; gBeamK = 0; gBeamDim = 1.0f; gDeferRuns = 0; gDeferStart = 0; }
             else if (gPaused) {   // pausa: solo los cuadros pedidos con Ctrl+punto, de a uno
                 runs = InterlockedExchange(&gStepReq, 0) > 0 ? 1 : 0; gBeamK = 0; gBeamDim = 1.0f; gDeferRuns = 0; gDeferStart = 0;
@@ -791,6 +1024,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR, int show) {
                 if (runs > 0) { owed += runs; done += runs; }
                 if (!gEmuBusy && !gDeferJob) {
                     if (gPendingRuns > 0) {   // terminó la tanda anterior
+                        gSlotSeq++;   // un cuadro nuevo (o repetido) para el barrido con reloj propio
                         if (gNewFrame) { gNewFrame = false; double p0 = qpcMs(); processFrame(); gTProc += qpcMs() - p0; gNProc++; gTrCur.proc = true; } else gPrevOk = false;
                         gPendingRuns = 0;
                     }
@@ -800,7 +1034,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR, int show) {
                         int r = std::min(owed, 2); sampleInput(); emuStart(r); gPendingRuns = r; owed -= r; emuFrames += r; gTrCur.emu = true;
                     }
                 }
-            } else if (wantThr && locked && gDeferRuns == 0 && !gEmuBusy) {
+            } else if (wantThr && (locked || (clkWant && !coreOnWorker())) && gDeferRuns == 0 && !gEmuBusy) {
                 // F8 enganchado: pasar al hilo aparte sin lanzar nada (la emulación la lanza el ciclo, ver más abajo)
                 gThreaded = true; owed = 0; logf("Emulación en hilo aparte con F8 (%.1f ms por cuadro, refresco de %.1f ms)\n", gCoreMs, budget);
             } else if (wantThr && runs > 0) {
@@ -808,6 +1042,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR, int show) {
                 sampleInput(); emuStart(runs); gPendingRuns = runs; done += runs; emuFrames += runs; gTrCur.emu = true;
             } else {
                 for (int i = 0; i < runs && gLoaded; i++) { runCoreTimed(); done++; emuFrames++; gTrCur.emu = true; }
+                if (runs > 0) gSlotSeq++;
                 if (gNewFrame) { gNewFrame = false; double p0 = qpcMs(); processFrame(); gTProc += qpcMs() - p0; gNProc++; gTrCur.proc = true; }
                 else if (runs > 0) gPrevOk = false;   // cuadro repetido: el anterior es el mismo que el actual
             }
@@ -822,7 +1057,41 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR, int show) {
             if (GetTickCount() - lastAuto > 30000 && !(gThreaded && gEmuBusy)) { emuSync(); saveSram(); lastAuto = GetTickCount(); }
         }
         static double lastShownInput = 0; bool fresh = gInputT != lastShownInput;
-        { double d0 = qpcMs(); draw(); double d1 = qpcMs(); if (FAILED(swap->Present(1, 0))) Sleep(5); gTDraw += d1 - d0; gTPres += qpcMs() - d1; }
+        // F8 con reloj propio: el intervalo del haz que muestra este refresco (ver el ritmo, arriba)
+        if (!gLoaded) clkWant = false;
+        if (clkOn && clkWant) {
+            clkArrive();
+            double Tr = 1.0 / clkHz, Trf = Tr * clkFps;
+            double be = clkPos(vrrPace ? 1 : 2, Tr), bs   /* con ritmo propio la imagen sale al presentarla */ = clkLastBe;
+            if (be > clkS + 1) { be = clkS + 1; clkClip++; }   // el cuadro siguiente todavía no llegó: el haz espera
+            if (bs < be - 1) bs = be - 1;                      // como mucho un cuadro de luz atrasada
+            if (bs > be) bs = be;
+            clkLastBe = be;
+            clkDrawA = bs; clkDrawB = be; clkDrawn = true;
+            {   // cuenta de exposición: la del cuadro actual va en el término del cuadro, la del anterior en su cola
+                long S = (long)floor(clkS + 0.5); gBeamCc[3] = 0; gBeamCp[3] = 0;
+                for (int i = 0; i < clkCompN; ) {
+                    ClkComp& c = clkComp[i];
+                    if (c.fc < S - 1) { clkComp[i] = clkComp[--clkCompN]; continue; }   // ya pasó
+                    float* d = c.fc == S ? gBeamCc : c.fc == S - 1 ? gBeamCp : nullptr;
+                    if (d) { d[0] = (float)(c.a - c.fc); d[1] = (float)(c.b - c.fc); d[2] = c.n; d[3] = 1; }
+                    i++;
+                }
+            }
+            gBeamClk = true; gBeamKf = clkK ? (float)((clkK % 2 == 0 && ((long long)floor(bs + 1e-6) % ANTIRET + ANTIRET) % ANTIRET == ANTIRET - 1) ? clkK + 1 : clkK) : (float)(1.0 / Trf); gBeamTs = (float)(bs - clkS); gBeamTe = (float)(be - clkS);
+            gBeamK = std::max(2, (int)lround(1.0 / Trf)); gBeamDim = 1.0f; gBeamSub = 0; gBeamBack = 0;
+        } else if (clkOn) { clkOn = false; clkK = 0; gBeamClk = false; if (!locked) gBeamK = 0; anchor = now(); done = 0; logf("F8 con reloj propio: apagado (%ld esperas del haz)\n", clkClip); }
+        if (clkDrawn) {
+            // con ritmo propio, una presentación tarde por δ deja la imagen anterior δ más en pantalla y esta δ menos: la
+            // cuenta de exposición descuenta lo de más en una y repone lo de menos en la otra (n negativo)
+            if (vrrPace && clkOn && vrrDelta > 0.05 * vrrP && clkCompN <= 2) {
+                const ClkShot& pv = clkShots[(clkShotI + 15) % 16]; double f = std::min(vrrDelta / vrrP, 1.0);
+                if (pv.b > pv.a) { long fc = std::max((long)floor(clkLastBe) + 1, clkCompLastFc + 1); clkComp[clkCompN++] = { pv.a, pv.b, (float)f, fc }; clkCompLastFc = fc; }
+                if (clkDrawB > clkDrawA) { long fc = std::max((long)floor(clkLastBe) + 1, clkCompLastFc + 1); clkComp[clkCompN++] = { clkDrawA, clkDrawB, (float)-f, fc }; clkCompLastFc = fc; }
+                vrrLate++; clkCompDone++;
+            }
+            LARGE_INTEGER q; QueryPerformanceCounter(&q); clkShots[clkShotI] = { q.QuadPart, clkDrawA, clkDrawB }; clkShotI = (clkShotI + 1) % 16; clkDrawn = false; }
+        { double d0 = qpcMs(); draw(); double d1 = qpcMs(); if (FAILED(vrrPace ? swap->Present(0, DXGI_PRESENT_ALLOW_TEARING) : swap->Present(1, 0))) Sleep(5); gTDraw += d1 - d0; gTPres += qpcMs() - d1; }
         // F8 enganchado con el hilo aparte: arrancar la emulación del próximo cuadro, o pasarlo por la cadena
         if (gDeferStart > 0) {
             int r = gDeferStart; gDeferStart = 0;
@@ -830,6 +1099,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR, int show) {
         }
         if (gDeferJob && (gDeferProc || ((!locked || gProcLate) && !gEmuBusy))) {
             gDeferProc = false; gProcLate = false; emuSync(); gDeferJob = false;
+            gSlotSeq++;   // reloj propio: llegó el cuadro pedido
             if (gNewFrame) { gNewFrame = false; double p0 = qpcMs(); processFrame(); { CtxLock L; ctx->Flush(); } gTProc += qpcMs() - p0; gNProc++; gTrCur.proc = true; }
             else gPrevOk = false;
         }
@@ -839,6 +1109,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR, int show) {
             int r = gDeferRuns; gDeferRuns = 0;
             if (gLoaded && !gThreaded) {
                 for (int i = 0; i < r && gLoaded; i++) { runCoreTimed(); emuFrames++; gTrCur.emu = true; }
+                gSlotSeq++;
                 if (gNewFrame) { gNewFrame = false; double p0 = qpcMs(); processFrame(); { CtxLock L; ctx->Flush(); } gTProc += qpcMs() - p0; gNProc++; gTrCur.proc = true; }
                 else gPrevOk = false;
             }
@@ -856,15 +1127,53 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR, int show) {
         // no lo eran: el ciclo saltaba una franja sin necesidad y eso era el destello (registros de la 83 y la 84).
         bool missNow = false; int missN = 0;
         bool missUse;   // solo cuentan con F8 enganchado, fuera de la cámara lenta y pasado medio segundo del enganche
+        LONGLONG missQ = 0; double missEx = 0;   // hora del vblank cuya imagen se repitió y cuánto de más duró (en refrescos)
         {   static UINT lastPC = 0, lastRC = 0; static int statsState = 0;   // 0 sin probar, 1 funciona, 2 no hay
+            static LONGLONG lastSQ = 0;
             DXGI_FRAME_STATISTICS st{};
             if (statsState != 2 && SUCCEEDED(swap->GetFrameStatistics(&st)) && st.PresentCount) {
                 if (statsState == 0) { statsState = 1; logf("Refrescos perdidos: los informa Windows (estadísticas de presentación)\n"); }
-                if (lastPC && st.PresentCount > lastPC && st.SyncRefreshCount >= lastRC) {
-                    long d = (long)(st.SyncRefreshCount - lastRC) - (long)(st.PresentCount - lastPC);
-                    if (d > 0 && d < 1000) { missNow = true; missN = (int)d; }
+                if (vrrPace && lastPC && st.PresentCount == lastPC + 1 && lastSQ && vrrState == 0) {
+                    static LONGLONG qpf2 = 0; if (!qpf2) { LARGE_INTEGER f; QueryPerformanceFrequency(&f); qpf2 = f.QuadPart; }
+                    double dsec = (double)(st.SyncQPCTime.QuadPart - lastSQ) / (double)qpf2;
+                    vrrN++; vrrSum += dsec; if (fabs(dsec - vrrP) < 0.0003) vrrFit++; if (fabs(dsec - vrrP) < 0.001) vrrNear1++;
+                    double Tm = sysHz > 1 && fabs(sysHz * vrrP - 1) > 0.05 ? 1.0 / sysHz : 1.0 / 240;   // una vuelta de refresco fijo
+                    vrrB[fabs(dsec - vrrP) < 0.0003 ? 0 : fabs(dsec - Tm) < 0.0003 ? 1 : fabs(dsec - 2 * Tm) < 0.0003 ? 2 : 3]++;
                 }
-                if (st.PresentCount != lastPC) { lastPC = st.PresentCount; lastRC = st.SyncRefreshCount; }
+                if (vrrPace && vrrState == 0 && sysHz != vrrDwmLast) { vrrDwmLast = sysHz; vrrDwmN++; if (fabs(sysHz * vrrP - 1) < 0.03) vrrDwmOk++; }
+                if (vrrPace && vrrState == 0 && (vrrN >= 120 || GetTickCount() - vrrT0 > 2500)) {
+                    logf("F8 con G-SYNC o FreeSync: comprobación · Windows informa %.2f Hz (pedido %.2f) · imágenes según estadísticas: %ld con el período elegido, %ld de un refresco fijo, %ld de dos, %ld otras (media %.2f ms, %ld a menos de 1 ms del período)\n",
+                         sysHz, 1.0 / vrrP, vrrB[0], vrrB[1], vrrB[2], vrrB[3], vrrN ? vrrSum / vrrN * 1000 : 0.0, vrrNear1);
+                    // compilación 163: con frecuencia fija y presentación sin sincronía, la hora que dan las estadísticas es la
+                    // del vblank: las duraciones caen en 1 o 2 refrescos fijos. En la prueba de la 162 solo 13 de 120 cayeron
+                    // ahí y la media fue 6.04 ms (período 5.55): el monitor seguía al programa aunque la hora de cada imagen
+                    // tenga ruido. Se confirma si pocas caen en refrescos fijos y la media está cerca del período.
+                    bool fixedLike = vrrN >= 60 && (vrrB[1] + vrrB[2]) * 10 >= vrrN * 4;
+                    bool meanOk = vrrN >= 60 && fabs(vrrSum / vrrN / vrrP - 1) < 0.15;
+                    if (!fixedLike && meanOk) vrrDwmOk++;
+                    if ((vrrN >= 60 && vrrFit >= vrrN * 7 / 10) || vrrDwmOk > 0) { vrrState = 1; logf("F8 con G-SYNC o FreeSync: frecuencia variable confirmada (%s)\n", vrrDwmOk ? "las imágenes no caen en refrescos fijos o Windows informa el ritmo pedido" : "las imágenes duran el período elegido"); }
+                    else { vrrState = 2; vrrPace = false; clkOn = false; clkK = 0; clkGrid = 0;
+                           logf("F8 con G-SYNC o FreeSync: no se detecta frecuencia variable (%ld de %ld imágenes con el período elegido); vuelve a la frecuencia fija. Hace falta G-SYNC o FreeSync encendido para pantalla completa\n", vrrFit, vrrN); }
+                }
+                if (!vrrPace && lastPC && st.PresentCount > lastPC && st.SyncRefreshCount >= lastRC) {
+                    long d = (long)(st.SyncRefreshCount - lastRC) - (long)(st.PresentCount - lastPC);
+                    if (d > 0 && d < 1000) { missNow = true; missN = (int)d; missQ = lastSQ; missEx = (double)d; }
+                    // Compilación 160 (etapa 3, quitada en la 164; queda como aviso): con G-SYNC o FreeSync un atraso alarga el refresco en vez de repetirlo, y
+                    // el contador de refrescos de Windows no sirve para medirlo. Se mide con la hora de cada imagen en
+                    // pantalla (SyncQPCTime): con frecuencia fija sale un número entero de refrescos de más; con frecuencia
+                    // variable, una fracción. Solo cuando avanzó una presentación, para saber cuál duró de más.
+                    if (st.PresentCount == lastPC + 1 && lastSQ && sysHz > 1) {
+                        static LONGLONG qpf = 0; if (!qpf) { LARGE_INTEGER f; QueryPerformanceFrequency(&f); qpf = f.QuadPart; }
+                        double D = (double)(st.SyncQPCTime.QuadPart - lastSQ) / (double)qpf * sysHz;   // refrescos que estuvo en pantalla
+                        if (D > 1.15 && D < 6) {
+                            double ex = D - 1.0, fr = fabs(ex - floor(ex + 0.5));
+                            // compilación 164: solo como aviso. Con frecuencia fija la hora de Windows tiene ruido y a veces da
+                            // fracciones sueltas; en la 160 a 163 se contaban como refrescos perdidos y se compensaban de más
+                            if (fr > 0.15) gVrrEv++;
+                        }
+                    }
+                }
+                if (st.PresentCount != lastPC) { lastPC = st.PresentCount; lastRC = st.SyncRefreshCount; lastSQ = st.SyncQPCTime.QuadPart; }
             } else if (statsState == 0 && presents > 600) { statsState = 2; logf("Refrescos perdidos: Windows no da estadísticas, se miden por tiempo\n"); }
             // Modo en que Windows presenta (prueba de la 124): compuesto por el escritorio, plano superpuesto u otro.
             {   static IDXGISwapChainMedia* med = nullptr; static int medState = 0, lastMode = -1; static bool lastFull = false;
@@ -879,7 +1188,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR, int show) {
                     }
                 }
             }
-            if (statsState != 1 && sysHz > 0 && dt > 1.9 / sysHz) { missNow = true; missN = std::max(1, (int)floor(dt * sysHz + 0.5) - 1); }
+            if (!vrrPace && statsState != 1 && sysHz > 0 && dt > 1.9 / sysHz) { missNow = true; missN = std::max(1, (int)floor(dt * sysHz + 0.5) - 1); }
         }
         missUse = missNow && locked && !gSlowMo && GetTickCount() - gLockT > 500 && GetTickCount() >= gUiQuietUntil;
         {   gTrCur.gap = dt * 1000.0; gTrCur.sub = locked ? sub : -1; gTrCur.busy = gEmuBusy; gTr[gTrI] = gTrCur; gTrI = (gTrI + 1) % 16;
@@ -897,6 +1206,19 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR, int show) {
         static double dtMax1 = 0; if (dt > dtMax1 && dt < 5.0) dtMax1 = dt;   // la más larga del último segundo
         // refresco perdido (el intervalo duró ~2 refrescos o más): se pausa el barrido unos 2 segundos
         if (missUse) gMissN += missN;
+        // con el reloj propio también se cuentan (compilación 153), para que F4 y el registro digan cuántos se pierden
+        if (missNow && clkOn && !gSlowMo && GetTickCount() - gLockT > 500 && GetTickCount() >= gUiQuietUntil) {
+            gMissN += missN;
+            // cuenta de exposición: solo refrescos perdidos sueltos (1 o 2); un parón largo ya reinicia el haz
+            if (missQ && missEx > 0 && missEx <= 2.2 && clkCompN < 4) {
+                int best = -1; LONGLONG bq = 0;
+                for (int i = 0; i < 16; i++) if (clkShots[i].q && clkShots[i].q < missQ && clkShots[i].q > bq) { bq = clkShots[i].q; best = i; }
+                if (best >= 0 && clkShots[best].b > clkShots[best].a) {
+                    long fc = std::max((long)floor(clkLastBe) + 1, clkCompLastFc + 1);   // un cuadro que el haz todavía no empezó
+                    clkComp[clkCompN++] = { clkShots[best].a, clkShots[best].b, (float)missEx, fc }; clkCompLastFc = fc; clkCompDone++;
+                }
+            }
+        }
         // Un refresco perdido suelto no mueve el ciclo: el monitor repite la franja anterior y el barrido sigue en
         // orden (el cuadro dura un refresco más; el sonido absorbe esa diferencia). Saltar una franja, como en la 81
         // a la 84, agregaba una franja sin luz al destello. Solo un parón de 2 refrescos o más (por tiempo) mueve el ciclo.
@@ -922,7 +1244,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR, int show) {
             else if (!gMsg.empty()) { gMsg.clear(); if (!gStats) setTitle(); }
             if (gStats && gLoaded && gMsg.empty()) {
                 wchar_t st[200];
-                wchar_t hz[40]; if (gBeamK) swprintf(hz, 40, T(L" · barrido ×%d"), gBeamK); else hz[0] = 0;
+                wchar_t hz[60]; if (gBeamK && gBeamClk) swprintf(hz, 60, T(L" · barrido ×%.2f (reloj propio)"), (double)gBeamKf); else if (gBeamK) swprintf(hz, 60, T(L" · barrido ×%d"), gBeamK); else hz[0] = 0;
                 wchar_t ra[40]; if (gRunAhead) swprintf(ra, 40, T(L" − %d cuadro%ls adelantado%ls"), (int)gRunAhead, gRunAhead > 1 ? L"s" : L"", gRunAhead > 1 ? L"s" : L""); else ra[0] = 0;
                 swprintf(st, 200, T(L"%.1f cuadros/s · monitor %.1f Hz%ls · núcleo %.1f ms%ls · retraso del programa %.0f ms%ls · sonido %.0f ms · %ux%u"), emuFrames / el, presents / el, hz, (double)gCoreMs, gThreaded ? T(L" (hilo aparte)") : L"", gLatMs, ra, ringMs(), gDW, gDH);
                 setTitle(st); gStatsOv = st;
@@ -930,7 +1252,12 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR, int show) {
             if (++logEvery % 10 == 0 && gLoaded)
                 { logf("juego %.2f c/s · presentaciones %.2f/s (monitor %.1f Hz, la más larga %.1f ms) · núcleo %.1f ms (máx %.1f)%s · tarjeta %.1f ms (máx %.1f) · sonido %.0f ms · cortes %ld · desbordes %ld · cuadros extra %ld · saltados %ld · sonido %s · imagen %ux%u · refrescos perdidos %d\n",
                      emuFrames / el, presents / el, sysHz, dtMax * 1000.0, (double)gCoreMs, (double)gCoreMsMax, gThreaded ? " (hilo)" : "", gGpuMsN ? gGpuMsSum / gGpuMsN : 0.0, gGpuMsMax, ringMs(), (long)gUnderruns, (long)gOverflows, catchups, skips, gAudOk ? "ok" : "sin dispositivo", gDW, gDH, gMissN - gMissLog); gMissLog = gMissN;
-                  gGpuMsSum = 0; gGpuMsMax = 0; gGpuMsN = 0; gCoreMsMax = 0; dtMax = 0; }
+                  gGpuMsSum = 0; gGpuMsMax = 0; gGpuMsN = 0; gCoreMsMax = 0; dtMax = 0;
+                  static long clipLog = 0; if (clkClip < clipLog) clipLog = 0; if (clkOn) { static long compLog = 0; if (clkCompDone < compLog) compLog = 0;
+                    static long vrrLog = 0; if (gVrrEv < vrrLog) vrrLog = 0;
+                    logf("F8 con reloj propio: %ld esperas del haz en 10 s · anticipación %d vueltas · %ld refrescos perdidos o alargados compensados%s\n", clkClip - clipLog, clkLag + 2, clkCompDone - compLog,
+                         gVrrEv - vrrLog >= 20 && !vrrPace ? " · muchos refrescos alargados en fracciones: ¿G-SYNC o FreeSync encendidos? F8 necesita frecuencia fija" : ""); vrrLog = gVrrEv;
+                    if (vrrPace) { logf("F8 con G-SYNC o FreeSync: %.2f Hz, %s · %ld presentaciones tarde · %ld replaneadas\n", 1.0 / vrrP, vrrState == 1 ? "confirmada" : "comprobando", vrrLate, vrrResched); vrrLate = 0; vrrResched = 0; } clipLog = clkClip; compLog = clkCompDone; } else clipLog = 0; }
             {   // diagnóstico por segundo: tras salir de la cámara lenta, o si se presenta menos de la mitad de los refrescos
                 double pr = presents / el;
                 bool low = gLoaded && sysHz > 1 && pr < 0.9 * sysHz && !IsIconic(gWnd) && GetForegroundWindow() == gWnd;

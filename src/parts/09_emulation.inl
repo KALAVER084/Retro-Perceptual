@@ -122,7 +122,9 @@ static void coreMsg(const std::wstring& m, DWORD ms) {
     if (!gMsgCsInit) return;
     EnterCriticalSection(&gMsgCs); gPendMsg = m; gPendUntil = GetTickCount() + ms; gPendNew = true; LeaveCriticalSection(&gMsgCs);
 }
+static void passThruOff(bool activate);
 static void unloadGame() {
+    passThruOff(false);   // compilación 167: la tele deja de quedar encima del juego capturado
     if (gRecOn) recStop();
     if (gScrOn) scrStop();
     if (gCoreHung) { gLoaded = false; return; }   // no se puede cerrar un núcleo que sigue atascado dentro de un cuadro
